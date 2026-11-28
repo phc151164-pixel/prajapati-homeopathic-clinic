@@ -46,13 +46,37 @@
   margin: 0;
 }
 
-.phc-workspace-home { padding: 1rem; }
-.phc-workspace-hero { background: #096849; color: #fff; border-radius: .9rem; padding: 1.4rem; text-align: center; }
-.phc-workspace-hero h2, .phc-workspace-hero p { color: #fff; }
-.phc-workspace-hero button { width: 100%; background: #fff; color: #095e43; }
-.phc-workspace-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .65rem; margin-top: .85rem; }
-.phc-workspace-grid button { min-height: 4rem; overflow-wrap: anywhere; }
-@media(max-width: 450px) { .phc-workspace-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+.phc-case-workspace { padding: clamp(1rem, 3vw, 2rem); }
+.phc-case-intro { display:flex; align-items:center; gap:1rem; margin-bottom:1.4rem; }
+.phc-case-intro h2, .phc-case-intro p { margin:0; }
+.phc-case-intro p { color:var(--muted); }
+.phc-case-mark { display:grid; place-items:center; min-width:3.25rem; min-height:3.25rem;
+  background:#086846; color:#fff; border-radius:.8rem; font-weight:800; letter-spacing:.04em; }
+.phc-case-controls { display:grid; grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); gap:1.25rem; }
+.phc-case-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem; align-content:center; }
+.phc-case-actions button { display:grid; gap:.3rem; text-align:left; padding:.75rem; border-radius:.65rem;
+  min-height:5.8rem; white-space:normal; overflow-wrap:anywhere; }
+.phc-case-actions button span { font-size:.83rem; color:var(--muted); font-weight:400; }
+.phc-case-actions button[aria-pressed="true"] { outline:2px solid var(--green); outline-offset:1px; }
+.phc-case-sources { border-left:2px solid var(--line); padding-left:1rem; }
+.phc-case-sources h3, .phc-case-patients h3 { margin:0; }
+.phc-case-sources label { margin:.4rem 0 0; }
+.phc-case-patients { border-top:1px solid var(--line); margin-top:1.4rem; padding-top:1rem; }
+.phc-case-patients p:empty { display:none; }
+.phc-case-search { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.5rem; align-items:end; }
+.phc-case-search label { margin:0; }
+.phc-case-patient { display:flex; align-items:center; justify-content:space-between; gap:1rem;
+  padding:.7rem 0; border-bottom:1px solid var(--line); }
+.phc-case-patient p { margin:0; color:var(--muted); }
+@media(max-width:900px) {
+  .phc-case-controls { grid-template-columns:minmax(0,1fr); }
+  .phc-case-sources { border-left:0; padding-left:0; }
+}
+@media(max-width:460px) {
+  .phc-case-actions { grid-template-columns:minmax(0,1fr); }
+  .phc-case-actions button { min-height:0; }
+}
+
 
 .phc-repertory-ocr summary,
 .phc-repertory-ocr h3 { font-size: 1.3rem; font-weight: 750; }

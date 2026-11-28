@@ -39,19 +39,82 @@ $('nav').append(themeNav);
 async function navigate(key){window.PHCSmartClinic?.close();PHCPatientExport.clear();section=key;page=0;message('');[...$('nav').children].forEach((n,i)=>n.classList.toggle('active',sections[i]?.[0]===key));$('pageTitle').textContent=sections.find(s=>s[0]===key)[1];content.replaceChildren(el('p','Loading…'));try{if(key==='medicines'){if(smartClinic)await window.PHCSmartClinic.medicines(content,api);else{content.replaceChildren();card().append(el('p','Medicine is unavailable in this environment.','help'));}}else if(key==='repertorisation'){if(smartClinic)await window.PHCSmartClinic.repertorisation(content,api);else{content.replaceChildren();card().append(el('p','Repertorisation is unavailable in this environment.','help'));}}else if(key==='patients')await patients();else if(key==='appointments'||key==='overview')await appointments();else if(key==='calendar')await calendar();else if(key==='clinic_requests')await clinicRequests();else if(key==='alerts')await bookingAlerts();else if(key==='unpaid')await unpaidAttempts();else if(key==='pending')await pendingPayments();else if(['settings','fees','payments'].includes(key))await clinicSettings();else await account();}catch(e){content.replaceChildren();message(e.message,true);}}
 function datesToolbar(parent,defaults={}){const n=el('form',undefined,'toolbar');n.append(field('from','From','date',defaults.from||today()),field('to','To','date',defaults.to||today()),field('status','Status','select',defaults.status||'',[['','All'],['paid','Online paid'],['clinic_paid','Cash received'],['clinic_due','Clinic payment due'],['planned','Planned visit'],['completed','Completed visit'],['no_show','No show']]),field('kind','Consultation','select',defaults.kind||'',[['','All'],['new','New patient'],['followup','Follow-up']]));const b=el('button','Apply');n.append(b);parent.append(n);return n;}
 let appointmentFilter={},patientFilter={};
+function openConsultation(visit, mode) {
+ return window.PHCSmartClinic.consultation(visit,{api,field,el,button,modal,message},mode);
+}
+
 function consultationHome(){
  const home=card();
- home.classList.add('phc-workspace-home');
- const hero=el('section',undefined,'phc-workspace-hero');
- hero.append(el('h2','Smart Consultation'),el('p','Record · Dictate · Document · Verify'),
-  button('Start New Consultation',()=>navigate('patients'),'secondary'));
- const tiles=el('div',undefined,'phc-workspace-grid');
- for(const [label,target] of [['Patients','patients'],['Appointments','appointments'],['Case Sheets','patients'],
-  ['Repertorisation','repertorisation'],['Materia Medica','medicines'],['Follow-ups','patients'],
-  ['Billing','pending'],['Notifications','alerts'],['Security','account'],['Settings','settings']]){
-  tiles.append(button(label,()=>navigate(target),'secondary'));
+ home.classList.add('phc-case-workspace');
+ const intro=el('header',undefined,'phc-case-intro');
+ intro.append(el('div','PHC','phc-case-mark'),el('div'));
+ intro.lastChild.append(el('h2','Consultation workspace'),el('p','Start a case or return to a patient.'));
+ const panel=el('section',undefined,'phc-case-controls');
+ const workflows=el('div',undefined,'phc-case-actions');
+ const patientsPanel=el('section',undefined,'phc-case-patients');
+ const form=el('form',undefined,'phc-case-search');
+ const searchField=field('query','Find a patient by name, mobile or Patient ID','search');
+ const input=searchField.querySelector('input');
+ const search=el('button','Search');
+ form.append(searchField,search);
+ const list=el('div',undefined,'phc-case-results');
+ const status=el('p','', 'help');
+ status.setAttribute('role','status');
+ const actions=el('div',undefined,'actions');
+ const back=button('Previous',()=>void load(patientPage-1));
+ const more=button('Next',()=>void load(patientPage+1));
+ actions.append(back,more);
+ actions.hidden=true;
+ let mode, patientPage=0, searchVersion=0, term='';
+ async function load(targetPage=0){
+  const version=++searchVersion;
+  status.textContent='Checking patient records…';
+  list.replaceChildren();
+  actions.hidden=true;
+  try{
+   const {items=[],has_more}=await read('patients',{search:term,page:targetPage});
+   if(!patientsPanel.isConnected||version!==searchVersion)return;
+   patientPage=targetPage;
+   status.textContent=items.length?'':'No patients found. You can register a patient from Patient records.';
+   for(const patient of items.slice(0,30)){
+    const entry=el('article',undefined,'phc-case-patient');
+    const identity=el('div');
+    identity.append(el('strong',patient.full_name),el('p',[patient.patient_id,patient.mobile].filter(Boolean).join(' · ')));
+    entry.append(identity,button('Open patient',()=>openPatient(patient.id,0,mode)));
+    list.append(entry);
+   }
+   back.disabled=targetPage===0;
+   more.disabled=!has_more&&items.length<=30;
+   actions.hidden=back.disabled&&more.disabled;
+  }catch(error){
+   if(version===searchVersion&&patientsPanel.isConnected)status.textContent=error.message;
+  }
  }
- home.append(hero,tiles);
+ form.onsubmit=event=>{
+  event.preventDefault();
+  term=input.value.trim();
+  void load();
+ };
+ const modes=[['record','Record consultation','Microphone'],['upload','Upload recording','Audio file'],['manual','Write case notes','Typed consultation']];
+ for(const [key,label,detail] of modes){
+  const start=button('',()=>{
+   mode=key;
+   for(const item of workflows.children)item.setAttribute('aria-pressed',String(item===start));
+   prompt.textContent='Choose a patient to '+label.toLowerCase()+'.';
+   input.focus();
+  });
+  start.setAttribute('aria-pressed','false');
+  start.append(el('strong',label),el('span',detail));
+  workflows.append(start);
+ }
+ const patientHeading=el('div',undefined,'split');
+ patientHeading.append(el('h3','Patients'),button('Patient records',()=>navigate('patients')));
+ const prompt=el('p','','help');
+ prompt.setAttribute('role','status');
+ patientsPanel.append(patientHeading,prompt,form,status,list,actions);
+ panel.append(workflows,window.PHCSmartClinic.sourcePreferences());
+ home.append(intro,panel,patientsPanel);
+ void load();
 }
 async function appointments(){content.replaceChildren();if(section==='overview'&&smartClinic)consultationHome();const c=card(section==='overview'?"Today's clinic":"Appointment management"),form=datesToolbar(c,appointmentFilter);form.onsubmit=e=>{e.preventDefault();appointmentFilter=Object.fromEntries(new FormData(form));page=0;appointments().catch(e=>message(e.message,true));};const r=await read('appointments',{from:today(),to:today(),...appointmentFilter});const rows=r.items||[];
  if(section==='overview'){const grid=el('div',undefined,'grid');for(const [label,value]of [['Appointments on this page',Math.min(rows.length,30)],['Paid bookings',rows.slice(0,30).filter(b=>b.status==='paid').length]]){const stat=el('div',undefined,'stat');stat.append(el('strong',value),el('span',label));grid.append(stat);}c.append(grid);}
@@ -59,9 +122,9 @@ async function appointments(){content.replaceChildren();if(section==='overview'&
  table(c,['Date / time','Patient','Type','Payment','Visit','Action'],rows.slice(0,30).map(b=>{const actions=el('div',undefined,'actions');if(b.patient_id)actions.append(button('Profile',()=>openPatient(b.patient_id)));else actions.append(button('Link patient',()=>linkBooking(b)));if(b.visit_id&&['paid','clinic_paid'].includes(b.status))actions.append(button('Visit status',()=>visitState({id:b.visit_id,version:b.visit_version})));return [b.slot_date+' · '+b.slot_time,b.patient_name+' · '+b.mobile,b.consultation_kind+' · '+b.mode,el('span',money(b.amount_paise)+' · '+b.status),badge(b.visit_state),actions];}));pager(c,rows.length>30,()=>appointments().catch(e=>message(e.message,true)));}
 function patientEditor(p){const fields=[field('name','Full name','text',p?.full_name),field('mobile','10-digit mobile','tel',p?.mobile),field('notes','Confidential administrative notes','textarea',p?.admin_notes)];fields[0].querySelector('input').required=true;fields[0].querySelector('input').maxLength=80;fields[1].querySelector('input').pattern='[0-9]{10}';fields[1].querySelector('input').required=true;modal(p?'Edit patient':'Register patient',fields,async data=>{const r=await write('patient_save',{...data,id:p?.id,version:p?.version});await openPatient(r.result.id);});}
 async function patients(){content.replaceChildren();const c=card('Patient records'),top=el('div',undefined,'split');top.append(el('p','Names or phone numbers alone never merge patient records.','help'),button('+ Register patient',()=>patientEditor(null),''));c.append(top);const search=el('form',undefined,'toolbar');search.append(field('search','Name, mobile or Patient ID','search',patientFilter.search||''));search.append(field('from','Appointment from','date',patientFilter.from||''),field('to','Appointment to','date',patientFilter.to||''),field('kind','Consultation','select',patientFilter.kind||'',[['','All'],['new','New'],['followup','Follow-up']]),field('status','Status','select',patientFilter.status||'',[['','All'],['held','Held'],['paid','Paid'],['completed','Completed'],['planned','Planned'],['cancelled','Cancelled']]));search.append(el('button','Search'));const exportArea=el('div',undefined,'export-download');const exportButton=button('Download Excel (.xlsx)',async()=>{exportButton.disabled=true;try{const filter=Object.fromEntries(new FormData(search));filter.filterVisits=String(Boolean(filter.from||filter.to||filter.kind||filter.status));const records=await PHCPatientExport.collect(f=>read('patients',f),filter,count=>{exportButton.textContent='Preparing '+count+' patients…';});PHCPatientExport.download(records,'PHC-patients-'+today()+'.xlsx',exportArea);message('Excel ready: '+records.length+' patients. Tap Save Excel file to download, then save it to Files if prompted.');}catch(error){message(error.message,true);}finally{exportButton.disabled=false;exportButton.textContent='Download Excel (.xlsx)';}});search.append(exportButton);c.append(search,el('p','Excel includes all patients matching the filters above, across every page.','help'),exportArea);search.onsubmit=e=>{e.preventDefault();patientFilter=Object.fromEntries(new FormData(search));patientFilter.filterVisits=String(Boolean(patientFilter.from||patientFilter.to||patientFilter.kind||patientFilter.status));page=0;patients().catch(e=>message(e.message,true));};const r=await read('patients',patientFilter),rows=r.items||[];table(c,['Patient ID','Name','Mobile','Registered','Completed',''],rows.slice(0,30).map(p=>[p.patient_id,p.full_name,p.mobile,p.registered_at.slice(0,10),p.completed_visits,button('Open profile',()=>openPatient(p.id))]));pager(c,rows.length>30,()=>patients().catch(e=>message(e.message,true)));}
-async function openPatient(id,visitPage=0){try{const r=await read('patient',{patientId:id,page:visitPage});if(!r.patient)throw Error('Patient not found.');profile=r.patient;if(profile.merged_into){await openPatient(profile.merged_into);return;}content.replaceChildren();const c=card(),head=el('div',undefined,'split'),title=el('div',undefined,'profile-title'),avatar=el('div',profile.full_name[0],'avatar'),names=el('div');names.append(el('h2',profile.full_name),el('p',profile.patient_id+' · '+profile.mobile));title.append(avatar,names);const profileActions=el('div',undefined,'actions');profileActions.append(button('Edit details',()=>patientEditor(profile)),button('Link returning patient',()=>mergePatient()));head.append(title,profileActions);c.append(head,el('p','Registered '+profile.registered_at.slice(0,10)+' · Completed visits: '+r.summary.completed+' · Upcoming plans: '+r.summary.upcoming,'help'),el('p','First appointment: '+(r.summary.first||'—')+' · Latest appointment: '+(r.summary.latest||'—'),'help'));if(profile.admin_notes)c.append(el('p',profile.admin_notes));for(const source of r.source_profiles||[]){const retained=el('details');retained.append(el('summary','Retained notes · '+source.patient_id),el('p',source.notes||'No administrative notes'));c.append(retained);}const visits=card('Consultations & follow-ups');visits.append(button('+ Add manual visit / follow-up',()=>visitEditor(null),''),el('p','Manual entries record walk-in visits or follow-up plans. They do not reserve an online slot or record payment.','help'));for(const v of r.visits){const n=el('article',undefined,'visit'),actions=el('div',undefined,'actions');n.append(el('h3',v.visit_date+' · '+v.visit_time+' · '+v.kind),el('p',v.mode+' · '+v.state+' · '+(v.payment_status||'Manual entry; payment not recorded')+(v.receipt_number?' · Cash receipt #'+v.receipt_number:''),'help'));if(v.notes)n.append(el('pre',v.notes));actions.append(button('Edit visit notes',()=>visitEditor(v)),button('Update visit status',()=>visitState(v)));if(smartClinic)actions.append(button('Consultation document',()=>window.PHCSmartClinic.consultation(v,{api,field,el,button,modal,message})));n.append(actions);visits.append(n);}const p=el('div',undefined,'pager');if(visitPage)p.append(button('← Newer',()=>openPatient(id,visitPage-1)));if(r.visits.length===100)p.append(button('Older visits →',()=>openPatient(id,visitPage+1)));visits.append(p);message('');}catch(e){message(e.message,true);}}
+async function openPatient(id,visitPage=0,caseMode){try{const r=await read('patient',{patientId:id,page:visitPage});if(!r.patient)throw Error('Patient not found.');profile=r.patient;if(profile.merged_into){await openPatient(profile.merged_into,0,caseMode);return;}content.replaceChildren();const c=card(),head=el('div',undefined,'split'),title=el('div',undefined,'profile-title'),avatar=el('div',profile.full_name[0],'avatar'),names=el('div');names.append(el('h2',profile.full_name),el('p',profile.patient_id+' · '+profile.mobile));title.append(avatar,names);const profileActions=el('div',undefined,'actions');profileActions.append(button('Edit details',()=>patientEditor(profile)),button('Link returning patient',()=>mergePatient()));head.append(title,profileActions);c.append(head,el('p','Registered '+profile.registered_at.slice(0,10)+' · Completed visits: '+r.summary.completed+' · Upcoming plans: '+r.summary.upcoming,'help'),el('p','First appointment: '+(r.summary.first||'—')+' · Latest appointment: '+(r.summary.latest||'—'),'help'));if(profile.admin_notes)c.append(el('p',profile.admin_notes));for(const source of r.source_profiles||[]){const retained=el('details');retained.append(el('summary','Retained notes · '+source.patient_id),el('p',source.notes||'No administrative notes'));c.append(retained);}const visits=card('Consultations & follow-ups');visits.append(button('+ Add manual visit / follow-up',()=>visitEditor(null,caseMode),''),el('p','Manual entries record walk-in visits or follow-up plans. They do not reserve an online slot or record payment.','help'));for(const v of r.visits){const n=el('article',undefined,'visit'),actions=el('div',undefined,'actions');n.append(el('h3',v.visit_date+' · '+v.visit_time+' · '+v.kind),el('p',v.mode+' · '+v.state+' · '+(v.payment_status||'Manual entry; payment not recorded')+(v.receipt_number?' · Cash receipt #'+v.receipt_number:''),'help'));if(v.notes)n.append(el('pre',v.notes));actions.append(button('Edit visit notes',()=>visitEditor(v)),button('Update visit status',()=>visitState(v)));if(smartClinic)actions.append(button(caseMode?'Continue with this visit':'Consultation document',()=>openConsultation(v,caseMode)));n.append(actions);visits.append(n);}const p=el('div',undefined,'pager');if(visitPage)p.append(button('← Newer',()=>openPatient(id,visitPage-1,caseMode)));if(r.visits.length===100)p.append(button('Older visits →',()=>openPatient(id,visitPage+1,caseMode)));visits.append(p);message('');}catch(e){message(e.message,true);}}
 function mergePatient(){modal('Use one verified patient profile',[el('p','After verifying identity, move this profile’s visit history into the existing permanent Patient ID. No booking or payment is edited. The original profile is retained as an alias, including its original notes.','help'),field('target_code','Existing permanent Patient ID (for example PHC-000001)'),field('identity_confirmed','Identity verified','select','false',[['false','Select after verifying'],['true','I verified both profiles belong to the same patient']])],async data=>{const r=await write('patient_merge',{...data,source_id:profile.id,version:profile.version});await openPatient(r.result.id);});}
-function visitEditor(v){const fields=[field('date','Visit / follow-up date','date',v?.visit_date||today()),field('time','Time (Asia/Kolkata)','time',v?.visit_time||'11:00'),field('kind','Consultation type','select',v?.kind||'followup',[['new','New'],['followup','Follow-up']]),field('mode','Consultation mode','select',v?.mode||'walkin',[['walkin','Walk-in'],['audio','Audio'],['video','Video']]),field('notes','Confidential consultation notes','textarea',v?.notes)];if(v?.booking_id||v?.clinic_request_id)fields.slice(0,4).forEach(n=>n.querySelector('input,select').disabled=true);modal(v?'Edit visit':'Add manual visit',fields,async data=>{await write('visit_save',{date:v?.visit_date,time:v?.visit_time,kind:v?.kind,mode:v?.mode,...data,id:v?.id,version:v?.version,patient_id:profile.id});await openPatient(profile.id);});}
+function visitEditor(v,caseMode){const fields=[field('date','Visit / follow-up date','date',v?.visit_date||today()),field('time','Time (Asia/Kolkata)','time',v?.visit_time||'11:00'),field('kind','Consultation type','select',v?.kind||'followup',[['new','New'],['followup','Follow-up']]),field('mode','Consultation mode','select',v?.mode||'walkin',[['walkin','Walk-in'],['audio','Audio'],['video','Video']]),field('notes','Confidential consultation notes','textarea',v?.notes)];if(v?.booking_id||v?.clinic_request_id)fields.slice(0,4).forEach(n=>n.querySelector('input,select').disabled=true);modal(v?'Edit visit':'Add manual visit',fields,async data=>{const patientId=profile.id;const saved=await write('visit_save',{date:v?.visit_date,time:v?.visit_time,kind:v?.kind,mode:v?.mode,...data,id:v?.id,version:v?.version,patient_id:patientId});await openPatient(patientId,0,caseMode);if(caseMode&&saved.result?.id)$('editor').addEventListener('close',()=>openConsultation(saved.result,caseMode),{once:true});});}
 function visitState(v){modal('Consultation status',[el('p','This changes consultation history only. Payment records and reserved slots stay protected.','help'),field('state','Status','select',v.state||'planned',[['planned','Planned'],['completed','Completed'],['no_show','No show'],['cancelled','Cancelled manual visit']])],async data=>{await write('visit_status',{...data,id:v.id,version:v.version});if(profile)await openPatient(profile.id);else await appointments();});}
 function linkBooking(b){modal('Link an existing booking',[el('p','Select a patient only after verifying their identity. Name or mobile matches are not sufficient. Use the permanent PHC Patient ID shown in Patient records.','help'),field('patient_code','Permanent Patient ID (for example PHC-000001)'),field('identity_confirmed','Identity verified','select','false',[['false','Select after verifying'],['true','I verified this patient’s identity']])],async data=>{await write('link_booking',{...data,booking_id:b.id});await appointments();});}
 let clinicFilter={};

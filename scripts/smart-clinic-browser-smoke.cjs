@@ -122,6 +122,68 @@ const srv = http.createServer(async (req,res) => {
       await target.click();
     };
     await page.locator('#appView').waitFor();
+    await page.getByRole('heading',{name:'Consultation workspace'}).waitFor();
+    const primary = page.getByLabel('Primary repertory');
+    const secondary = page.getByLabel('Secondary repertory');
+    assert.equal(await primary.inputValue(),'Kent');
+    await primary.selectOption('Boericke');
+    assert.equal(await secondary.inputValue(),'');
+    await secondary.selectOption('Kent');
+    await page.getByRole('button',{name:/Write case notes/}).click();
+    await page.getByRole('button',{name:'Open patient',exact:true}).click();
+    await page.getByRole('button',{name:'Continue with this visit',exact:true}).click();
+    await page.getByLabel('Patient-reported history').fill('Headache and cough.');
+    await page.getByRole('button',{name:'Review case notes for rubrics',exact:true}).click();
+    await page.getByLabel('Live historical study chart').getByText('head pain',{exact:true}).waitFor();
+    const matchingHead = page.getByLabel('Live historical study chart')
+      .getByRole('row').filter({hasText:'head pain'}).getByRole('button').first();
+    assert.match(await matchingHead.innerText(), /Boericke/);
+    await page.locator('#closeEditor').click();
+    await nav('Overview');
+    assert.equal(await primary.inputValue(),'Boericke');
+    await primary.selectOption('Kent');
+    await secondary.selectOption('Boericke');
+    await page.getByRole('button',{name:/Record consultation/}).click();
+    await page.getByRole('button',{name:'Open patient',exact:true}).click();
+    await page.getByRole('button',{name:'Continue with this visit',exact:true}).click();
+    await page.getByRole('button',{name:'Start recording',exact:true}).waitFor();
+    await page.locator('#closeEditor').click();
+    await nav('Overview');
+    await page.getByRole('button',{name:/Upload recording/}).click();
+    await page.getByRole('button',{name:'Open patient',exact:true}).click();
+    await page.getByRole('button',{name:'Continue with this visit',exact:true}).click();
+    await page.evaluate(() => {
+      const NativeWorker = window.Worker;
+      window.Worker = class {
+        constructor(url, options) {
+          if (!url.endsWith('/phc-transcription-worker-local.js')) return new NativeWorker(url, options);
+        }
+        postMessage({samples, language}) {
+          if (samples.length !== 16000 || language !== 'hindi') throw Error('Expected decoded Hindi upload');
+          queueMicrotask(() => this.onmessage({data:{text:'सिर में दर्द और खाँसी'}}));
+        }
+        terminate() {}
+      };
+      window.addEventListener('phc:restore-worker', () => {window.Worker = NativeWorker;}, {once:true});
+    });
+    const wave = Buffer.alloc(32044);
+    wave.write('RIFF',0); wave.writeUInt32LE(wave.length-8,4);
+    wave.write('WAVEfmt ',8); wave.writeUInt32LE(16,16);
+    wave.writeUInt16LE(1,20); wave.writeUInt16LE(1,22);
+    wave.writeUInt32LE(16000,24); wave.writeUInt32LE(32000,28);
+    wave.writeUInt16LE(2,32); wave.writeUInt16LE(16,34);
+    wave.write('data',36); wave.writeUInt32LE(32000,40);
+    await page.getByLabel('Choose consultation audio').setInputFiles({name:'synthetic.wav',mimeType:'audio/wav',buffer:wave});
+    const transcribeUpload = page.getByRole('button',{name:'Transcribe uploaded audio',exact:true});
+    await transcribeUpload.click();
+    await page.getByText('Confirm consent for on-device transcription.',{exact:true}).waitFor();
+    await page.getByLabel('Allow on-device transcription of this file (patient consent)').check();
+    await transcribeUpload.click();
+    await page.getByText('Transcript ready. Review it before saving.',{exact:true}).waitFor();
+    await page.getByLabel('Live historical study chart').getByText('head pain',{exact:true}).waitFor();
+    await page.locator('#closeEditor').click();
+    await page.evaluate(() => window.dispatchEvent(new Event('phc:restore-worker')));
+
     assert.equal(await page.locator('#nav').getByRole('button', {name: 'Repertory', exact: true, includeHidden: true}).count(), 0);
     await nav('Repertorisation');
     await page.getByLabel('Search historical rubrics').fill('khansi');

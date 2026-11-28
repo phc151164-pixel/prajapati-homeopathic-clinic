@@ -358,15 +358,46 @@
     return box;
   }
 
+  const sourceNames = {Kent: 'J. T. Kent · full account index', Boericke: 'O. E. Boericke · selected indexed rubrics'};
+  let repertorySources = ['Kent', 'Boericke'];
+  function sourcePreferences() {
+    const box = node('section');
+    box.className = 'phc-case-sources';
+    box.append(node('h3', 'Repertory sources'));
+    const choices = ['Primary repertory', 'Secondary repertory'].map((text, index) => {
+      const label = node('label', text);
+      const select = node('select');
+      if (index) select.add(new Option('None', ''));
+      for (const [key, name] of Object.entries(sourceNames)) select.add(new Option(name, key));
+      select.value = repertorySources[index];
+      select.addEventListener('change', () => {
+        const updated = [...repertorySources];
+        updated[index] = select.value;
+        if (updated[0] === updated[1]) {
+          if (index === 0) updated[1] = '';
+          else updated[0] = select.value === 'Kent' ? 'Boericke' : 'Kent';
+        }
+        repertorySources = updated;
+        for (const [i, control] of choices.entries()) control.value = updated[i];
+        try { localStorage.setItem('phc-repertory-sources:' + kentAccount, JSON.stringify(updated)); } catch {}
+      });
+      label.append(select);
+      box.append(label);
+      return select;
+    });
+    return box;
+  }
+
   const kentRubric = rubric => ({
     ...rubric, source: 'Kent', edition: 'Private Kent reference',
     pageLabel: 'PDF page ' + rubric.page, privateKent: true
   });
 
-  async function historicalMatches(entries, queries, limit) {
+  async function historicalMatches(entries, queries, limit, preferredSources = ['Kent', 'Boericke']) {
     await openKent().catch(() => {});
-    const usePrivateKent = kentCount > 0;
-    const usable = usePrivateKent ? entries.filter(entry => entry.source !== 'Kent') : entries;
+    const usePrivateKent = kentCount > 0 && preferredSources.includes('Kent');
+    const usable = entries.filter(entry => preferredSources.includes(entry.source) &&
+      (!usePrivateKent || entry.source !== 'Kent'));
     const lookup = usePrivateKent ? queries.flatMap(({query, chapter, broaderTerms}) =>
       [query, broaderTerms || ''].map(term => ({query: term, chapter, limit}))) : [];
     const privateMatches = lookup.length ? await kentRequest('search', {queries: lookup}) : [];
@@ -379,7 +410,8 @@
       const local = broader ? privateMatches[index * 2 + 1] : exact;
       const matches = (local?.matches || []).map(kentRubric);
       return {total: (local?.total || 0) + fallback.length, broader, fullKent: usePrivateKent,
-        matches: [...matches, ...fallback.slice(0, limit)].slice(0, limit)};
+        matches: [...matches, ...fallback]
+          .sort((a, b) => preferredSources.indexOf(a.source) - preferredSources.indexOf(b.source)).slice(0, limit)};
     });
   }
 
@@ -387,8 +419,9 @@
     return [repertory, boericke].flatMap((index, i) => index.rubrics.map(rubric => {
       const label = [rubric.chapter, ...rubric.path].join(' → ');
       const source = i === 0 ? 'Kent' : 'Boericke';
+      const equivalent = rubric.chapter === 'Head' && /^headache\b/i.test(rubric.path[0]) ? ' head pain' : '';
       return {...rubric, label, source, edition: index.edition, pageLabel: 'Page ' + rubric.page,
-        words: normalize(label + ' ' + source + ' ' + rubric.aliases),
+        words: normalize(label + ' ' + source + ' ' + rubric.aliases + equivalent),
         medicines: rubric.historicalMedicines, pageUrl: index.pages[rubric.page]};
     }));
   }
@@ -456,7 +489,8 @@
     return label;
   }
 
-  async function consultation(visit, ui) {
+  async function consultation(visit, ui, mode) {
+    const sources = [...repertorySources];
     const request = ++consultationRequest;
     try {
       const {document: saved} = await ui.api(endpoint + '?section=consultation&visitId=' + visit.id);
@@ -506,7 +540,7 @@
         studyLoading ||= (async () => {
           const data = await library();
           if (!preview.isConnected) return;
-          studyPanel = await repertorisation(study, ui.api, () => preview.value, {data, selection});
+          studyPanel = await repertorisation(study, ui.api, () => preview.value, {data, selection, sources});
           return studyPanel;
         })().finally(() => { studyLoading = undefined; });
         return studyLoading;
@@ -523,7 +557,7 @@
           const entries = studyEntries(await library());
           const matches = await historicalMatches(entries, excerpts.map(({terms, chapter, broaderTerms}) => ({
             query: terms, chapter, broaderTerms
-          })), 5);
+          })), 5, sources);
           if (version !== chartVersion || !preview.isConnected) return;
           const table = node('table');
           table.className = 'kent-study-table';
@@ -629,11 +663,36 @@
         else ui.message('There is not enough room to insert every heading.', true, 'editorMessage');
         history.focus();
       });
-      ui.modal('Consultation document', [detail, ...fields, chart, classical, formatDraft, consultationRecorder(preview, ui), transcript, ui.el('h3', 'Live symptom and rubric draft'), importKent, liveStatus, liveChart, useTranscript, openStudy, studyStatus, study], values => ui.api(endpoint, {
+      const notesToRubrics = action('Review case notes for rubrics', () => {
+        if (!history.value.trim()) {
+          ui.message('Enter case notes first.', true, 'editorMessage');
+          return;
+        }
+        const notes = history.value.trim();
+        if (!preview.value.trim().includes(notes)) {
+          preview.value = [preview.value.trimEnd(), notes].filter(Boolean).join('\n');
+        }
+        preview.dispatchEvent(new Event('input'));
+        preview.dispatchEvent(new Event('phc:transcript-ready'));
+      });
+      const recorder = consultationRecorder(preview, ui);
+      const upload = consultationUpload(preview, ui);
+      const tools = [recorder, upload, transcript];
+      const review = [ui.el('h3', 'Live symptom and rubric draft'), importKent, liveStatus, liveChart, useTranscript, openStudy, studyStatus, study];
+      const caseFields = [detail, ...fields, chart, classical, formatDraft, notesToRubrics];
+      if (mode === 'record') recorder.open = true;
+      if (mode === 'upload') {
+        upload.open = true;
+        tools[0] = upload;
+        tools[1] = recorder;
+      }
+      ui.modal('Consultation document', mode === 'record' || mode === 'upload'
+        ? [...tools, ...caseFields, ...review] : [...caseFields, ...tools, ...review], values => ui.api(endpoint, {
         action: 'consultation', visitId: visit.id, version: saved?.version || 0,
         history: draftChart(values.history), observations: values.observations, follow_up: values.follow_up,
         consent: values.consent === 'yes', reviewed: values.reviewed === 'yes'
       }));
+      if (mode === 'manual') history.focus();
       document.getElementById('editor').addEventListener('close', () => {
         clearTimeout(liveTimer);
         chartVersion++;
@@ -804,21 +863,54 @@
     return box;
   }
 
-  function recordingTranscription(target, ui) {
+  function consultationUpload(preview, ui) {
+    const box = node('details');
+    const picker = node('input');
+    picker.type = 'file';
+    picker.accept = 'audio/*,.m4a,.wav,.webm,.mp3,.ogg,.aac';
+    const label = node('label', 'Choose consultation audio');
+    label.append(picker);
+    const voice = recordingTranscription(preview, ui, true);
+    const stopRecorder = stopDictation;
+    stopDictation = () => {
+      stopRecorder();
+      voice.abort();
+    };
+    let active = false;
+    const transcribe = action('Transcribe uploaded audio', async () => {
+      const file = picker.files[0];
+      if (active) return;
+      if (!file) return voice.setStatus('Choose an audio file.');
+      if (file.size > 64 * 1024 * 1024) return voice.setStatus('Choose an audio file under 64 MB.');
+      if (!voice.canUpload()) return voice.setStatus('Confirm consent for on-device transcription.');
+      active = transcribe.disabled = true;
+      try {
+        voice.prepareUpload();
+        await voice.transcribeRecording(file, {uploaded: true});
+      } finally {
+        active = transcribe.disabled = false;
+      }
+    });
+    box.append(node('summary', 'Upload audio for this session'), label, voice.box, transcribe);
+    return box;
+  }
+
+  function recordingTranscription(target, ui, uploadOnly = false) {
     const box = node('div');
     const status = node('p');
     status.setAttribute('role', 'status');
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     const supported = typeof Speech?.available === 'function' && 'processLocally' in Speech.prototype;
-    const language = ui.field('voiceLanguage', 'On-device transcription language', 'select', 'hi-IN',
+    const language = ui.field('voiceLanguage', uploadOnly ? 'Uploaded audio language' : 'On-device transcription language', 'select', 'hi-IN',
       [['hi-IN', 'Hindi'], ['en-IN', 'English (India)']]);
-    const consent = consentCheckbox('voiceConsent', 'Patient consented to on-device transcription');
+    const consent = consentCheckbox('voiceConsent', uploadOnly
+      ? 'Allow on-device transcription of this file (patient consent)' : 'Patient consented to on-device transcription');
     const checkbox = consent.querySelector('input');
     const sarvamConsent = consentCheckbox('sarvamConsent', 'Use Saaras v4 for this synthetic test clip. Audio will be sent to Sarvam.');
     const sarvam = sarvamConsent.querySelector('input');
     let useSarvam = false;
     const select = language.querySelector('select');
-    let recognition, worker, fallbackLanguage, generation = 0;
+    let recognition, worker, fallbackLanguage, finishWorker, generation = 0;
     const stop = () => {
       if (recognition) recognition.stop();
       else generation++;
@@ -827,15 +919,15 @@
       generation++;
       worker?.terminate();
       worker = null;
+      finishWorker?.();
+      finishWorker = undefined;
       recognition?.abort();
       recognition = null;
     };
     checkbox.addEventListener('change', () => {
       if (checkbox.checked) return;
       abort();
-      target.value = '';
-      target.dispatchEvent(new Event('input'));
-      status.textContent = 'Transcript preview cleared.';
+      status.textContent = 'On-device transcription stopped.';
     });
     async function prepare(installOnly = false) {
       if (!installOnly) {
@@ -917,7 +1009,7 @@
         status.textContent = 'This browser could not transcribe the recording track.';
       }
     }
-    async function transcribeRecording(recording) {
+    async function transcribeRecording(recording, {uploaded = false} = {}) {
       if (useSarvam) {
         if (!sarvam.checked) return;
         const token = generation;
@@ -983,6 +1075,10 @@
       try {
         context = new AudioContext();
         const buffer = await context.decodeAudioData(await recording.arrayBuffer());
+        if (uploaded && buffer.duration > 900) {
+          status.textContent = 'For on-device transcription, choose audio up to 15 minutes.';
+          return;
+        }
         const offline = new OfflineAudioContext(1, Math.ceil(buffer.duration * 16000), 16000);
         const source = offline.createBufferSource();
         source.buffer = buffer;
@@ -995,35 +1091,43 @@
           if (token !== generation) return;
           worker?.terminate();
           worker = null;
-          status.textContent = reason + ' The recording is still available for playback.';
+          status.textContent = reason + (uploaded ? ' You can choose another audio file.' : ' The recording is still available for playback.');
+          finishWorker?.();
+          finishWorker = undefined;
         };
-        worker.onerror = () => fail('Could not start the local transcription engine.');
-        worker.onmessage = ({data}) => {
-          if (token !== generation) return;
-          if (data.processing) {
-            status.textContent = 'Transcribing locally…';
-            return;
-          }
-          if (data.failed) return fail(data.failed === 'download' ? 'Could not download or initialize the Hindi speech model.' : 'The local speech model could not process this recording.');
-          worker.terminate();
-          worker = null;
-          if (data.text) {
-            target.value = [target.value.trimEnd(), data.text.trim()].filter(Boolean).join('\n');
-            target.dispatchEvent(new Event('input'));
-            target.dispatchEvent(new Event('phc:transcript-ready'));
-          }
-          status.textContent = data.text ? 'Transcript ready. Review it before saving.' : 'No speech recognized.';
-        };
-        worker.postMessage({samples, language: fallbackLanguage}, [samples.buffer]);
+        await new Promise(resolve => {
+          finishWorker = resolve;
+          worker.onerror = () => fail('Could not start the local transcription engine.');
+          worker.onmessage = ({data}) => {
+            if (token !== generation) return;
+            if (data.processing) {
+              status.textContent = 'Transcribing locally…';
+              return;
+            }
+            if (data.failed) return fail(data.failed === 'download' ? 'Could not download or initialize the Hindi speech model.' : 'The local speech model could not process this recording.');
+            worker.terminate();
+            worker = null;
+            if (data.text) {
+              target.value = [target.value.trimEnd(), data.text.trim()].filter(Boolean).join('\n');
+              target.dispatchEvent(new Event('input'));
+              target.dispatchEvent(new Event('phc:transcript-ready'));
+            }
+            status.textContent = data.text ? 'Transcript ready. Review it before saving.' : 'No speech recognized.';
+            finishWorker?.();
+            finishWorker = undefined;
+          };
+          worker.postMessage({samples, language: fallbackLanguage}, [samples.buffer]);
+        });
       } catch {
         if (token === generation) status.textContent = 'Could not decode or process the recorded audio.';
       } finally {
         if (context) await context.close().catch(() => {});
       }
     }
-    stopDictation = abort;
-    box.append(language, consent, sarvamConsent);
-    if (supported) {
+    if (!uploadOnly) stopDictation = abort;
+    box.append(language, consent);
+    if (!uploadOnly) box.append(sarvamConsent);
+    if (!uploadOnly && supported) {
       if (typeof Speech.install === 'function') {
         const install = action('Install selected language pack', async () => {
           install.disabled = true;
@@ -1039,7 +1143,11 @@
       status.textContent = 'PHC can transcribe the audio on this device after recording stops.';
     }
     box.append(status);
-    return {box, prepare, start, stop, abort, transcribeRecording, get usedLiveRecognition() { return !useSarvam && !fallbackLanguage && checkbox.checked; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
+    return {box, prepare, start, stop, abort, transcribeRecording,
+      setStatus(text) { status.textContent = text; },
+      canUpload: () => checkbox.checked,
+      prepareUpload() { abort(); fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english'; },
+      get usedLiveRecognition() { return !useSarvam && !fallbackLanguage && checkbox.checked; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
   }
 
   function kentPrivateReader() {
@@ -1452,7 +1560,8 @@
           lookup = {...batch, matches: batch.matches.map(kentRubric), fullKent: true};
         } else {
           [lookup] = await historicalMatches(entries, [{query, chapter,
-            broaderTerms: chapterPicker.value ? undefined : reviewBroaderTerms}], 40);
+            broaderTerms: chapterPicker.value ? undefined : reviewBroaderTerms}], 40,
+            chapterPicker.value ? ['Kent'] : options.sources);
         }
         const {matches, total, broader, fullKent} = lookup;
         if (request !== version) return;
@@ -1740,7 +1849,7 @@
   }
 
   window.PHCSmartClinic = {
-    consultation, repertorisation, medicines,
+    consultation, repertorisation, medicines, sourcePreferences,
     close() {
       consultationRequest++;
       stopDictation();
@@ -1755,6 +1864,12 @@
     init(account) {
       if (account !== kentAccount) closeKent();
       kentAccount = account;
+      repertorySources = ['Kent', 'Boericke'];
+      try {
+        const saved = JSON.parse(localStorage.getItem('phc-repertory-sources:' + account));
+        if (Array.isArray(saved) && saved.length === 2 && Object.hasOwn(sourceNames, saved[0]) &&
+            (saved[1] === '' || Object.hasOwn(sourceNames, saved[1])) && saved[0] !== saved[1]) repertorySources = saved;
+      } catch {}
       try { document.documentElement.dataset.theme = localStorage.getItem('phc-theme') || 'light'; } catch {}
       navigator.serviceWorker?.register('/admin-sw.js', {scope: '/admin'}).catch(() => {});
     },
