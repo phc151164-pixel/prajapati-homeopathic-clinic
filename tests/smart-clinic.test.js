@@ -170,6 +170,8 @@ test('independent transcript complaints search different chapters and linked wor
     'sar dard hai aur khansi bhi hai',
     'I have a headache and a cough.',
     'Headache, cough',
+    'सर्दी होने पर सिर में बहुत दर्द रहता है और खाँसी चलती है।',
+    'abhi kabhi sardhi hoti hain toh sir mein bahut dard rehta hai aur khasi chalti hai',
   ]) {
     assert.deepEqual(contexts(input), [
       {terms: 'head pain', chapter: 'Head'}, {terms: 'cough', chapter: 'Cough'},

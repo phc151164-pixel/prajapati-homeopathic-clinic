@@ -61,8 +61,8 @@
   }
 
   const symptomVocabulary = [
-    [/स[िे]र\s+(?:में\s+)?दर्द|\b(?:sar|sir|seer)\s+(?:me(?:in)?\s+)?dard\b|\bheadache\b/giu, 'head pain', 'Head'],
-    [/खाँसी|खांसी|खासी|\b(?:khansi|khasi|khaansi|khaasi|cough(?:ing)?)\b/giu, 'cough', 'Cough'],
+    [/स[िे]र\s+(?:में\s+)?(?:बहुत\s+|तेज़?\s+)?दर्द|\b(?:sar|sir|seer)\s+(?:me(?:in)?\s+)?(?:(?:bahut|bohut|tez)\s+)?dard\b|\bheadache\b/giu, 'head pain', 'Head'],
+    [/ख[ााँं]+स[ीि](?:\s|[।,.!?;]|$)|\b(?:khansi|khasi|khaansi|khaasi|cough(?:ing)?)\b/giu, 'cough', 'Cough'],
     [/दबाव|dabav|dabaav|pressing/giu, 'pressing'],
     [/दाहिनी तरफ|दाईं तरफ|dahini taraf|right side/giu, 'right'],
     [/बाईं तरफ|baayi taraf|bain taraf|left side/giu, 'left'],
@@ -1350,17 +1350,18 @@
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     const supported = typeof Speech?.available === 'function' && 'processLocally' in Speech.prototype;
     const language = ui.field('voiceLanguage', uploadOnly ? 'Uploaded audio language' : 'On-device transcription language', 'select', 'hi-IN',
-      [['hi-IN', 'Hindi'], ['en-IN', 'English (India)']]);
+      [['hi-IN', 'Hindi (देवनागरी)'], ['hinglish', 'Hinglish (Roman letters)'], ['en-IN', 'English (India)']]);
     const saarasLanguage = ui.field('saarasLanguage', 'Saaras spoken language', 'select', 'hi-IN',
       [['hi-IN', 'Hindi / Hinglish'], ['en-IN', 'English'], ['unknown', 'Auto-detect']]);
-    const saarasOutput = ui.field('saarasOutput', 'Saaras transcript output', 'select', 'codemix',
-      [['codemix', 'Hindi + English words'], ['transcribe', 'Original language'], ['translate', 'English translation']]);
+    const saarasOutput = ui.field('saarasOutput', 'Saaras transcript output', 'select', 'transcribe',
+      [['transcribe', 'Original language (Hindi in देवनागरी)'], ['codemix', 'Hindi + English words'], ['translate', 'English translation']]);
     let retryPart;
     const retry = action('Retry Saaras transcription', () => void retryPart?.());
     retry.hidden = true;
     let useSarvam = false, localApproved = false;
     let saarasSettings;
     const select = language.querySelector('select');
+    const localLanguages = {'hi-IN': 'hindi', hinglish: 'hinglish', 'en-IN': 'english'};
     let recognition, worker, fallbackLanguage, finishWorker, generation = 0;
     const stop = () => {
       if (recognition) recognition.stop();
@@ -1389,11 +1390,11 @@
       }
       if (!installOnly && !localApproved) return true;
       const useFallback = () => {
-        if (!installOnly && localApproved) fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english';
+        if (!installOnly && localApproved) fallbackLanguage = localLanguages[select.value];
         status.textContent = 'PHC transcription will run on this device after you stop recording. The first run downloads model files.';
         return true;
       };
-      if (!supported || (!installOnly && select.value === 'hi-IN')) return useFallback();
+      if (!supported || ['hi-IN', 'hinglish'].includes(select.value)) return useFallback();
       const options = {langs: [select.value], processLocally: true};
       try {
         let availability = await Speech.available(options);
@@ -1543,7 +1544,7 @@
         source.start();
         const samples = (await offline.startRendering()).getChannelData(0);
         if (token !== generation || !localApproved) return;
-        worker = new Worker('/assets/phc-transcription-worker-local.js', {type: 'module'});
+        worker = new Worker('/assets/phc-transcription-worker-local.js?v=2', {type: 'module'});
         const fail = reason => {
           if (token !== generation) return;
           worker?.terminate();
@@ -1569,7 +1570,10 @@
               target.dispatchEvent(new Event('input'));
               target.dispatchEvent(new Event('phc:transcript-ready'));
             }
-            status.textContent = data.text ? 'Transcript ready. Review it before saving.' : 'No speech recognized.';
+            status.textContent = !data.text ? 'No speech recognized.'
+              : fallbackLanguage === 'hindi' && !/\p{Script=Devanagari}/u.test(data.text)
+                ? 'The Hindi model returned text without Devanagari. Listen to the recording and correct the transcript before saving.'
+                : 'Transcript ready. Review it before saving.';
             finishWorker?.();
             finishWorker = undefined;
           };
@@ -1590,7 +1594,7 @@
     }
     if (!uploadOnly && supported) {
       if (typeof Speech.install === 'function') {
-        const install = action('Install selected language pack', async () => {
+        const install = action('Install English language pack', async () => {
           install.disabled = true;
           try {
             await prepare({installOnly: true});
@@ -1598,6 +1602,8 @@
             install.disabled = false;
           }
         });
+        install.hidden = select.value !== 'en-IN';
+        select.addEventListener('change', () => { install.hidden = select.value !== 'en-IN'; });
         box.append(install);
       }
     } else {
@@ -1620,7 +1626,7 @@
       prepareUpload() {
         abort();
         localApproved = true;
-        fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english';
+        fallbackLanguage = localLanguages[select.value];
       },
       get usedLiveRecognition() { return localApproved && !fallbackLanguage; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
   }

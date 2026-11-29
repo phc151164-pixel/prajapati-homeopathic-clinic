@@ -253,7 +253,7 @@ const srv = http.createServer(async (req,res) => {
       const NativeWorker = window.Worker;
       window.Worker = class {
         constructor(url, options) {
-          if (!url.endsWith('/phc-transcription-worker-local.js')) return new NativeWorker(url, options);
+          if (!url.startsWith('/assets/phc-transcription-worker-local.js?')) return new NativeWorker(url, options);
         }
         postMessage({samples, language}) {
           if (samples.length !== 16000 || language !== 'hindi') throw Error('Expected decoded Hindi upload');
@@ -419,7 +419,7 @@ const srv = http.createServer(async (req,res) => {
       const OriginalWorker = window.Worker;
       window.Worker = class {
         constructor(url, options) {
-          if (!url.endsWith('/phc-transcription-worker-local.js')) return new OriginalWorker(url, options);
+          if (!url.startsWith('/assets/phc-transcription-worker-local.js?')) return new OriginalWorker(url, options);
         }
         postMessage({samples, language}) {
           if (!(samples instanceof Float32Array) || !samples.length || language !== 'hindi') {
@@ -432,6 +432,7 @@ const srv = http.createServer(async (req,res) => {
     });
     await page.getByRole('button', {name: 'Delete recording'}).click();
     await page.getByLabel('On-device transcription language').selectOption('hi-IN');
+    assert.equal(await page.getByLabel('On-device transcription language').locator('option:checked').textContent(), 'Hindi (देवनागरी)');
     await page.getByRole('button', {name: 'Start recording'}).click();
     
     await page.getByText('PHC transcription will run on this device', {exact: false}).waitFor();
@@ -462,6 +463,7 @@ const srv = http.createServer(async (req,res) => {
     const transcript = page.getByLabel('Editable transcript preview');
     await transcript.fill('Existing draft');
     await page.getByText('Saaras test settings',{exact:true}).click();
+    assert.equal(await page.getByLabel('Saaras transcript output').inputValue(), 'transcribe');
     await page.getByLabel('Saaras spoken language').selectOption('unknown');
     await page.getByLabel('Saaras transcript output').selectOption('translate');
     await saarasStart.click();
