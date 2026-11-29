@@ -190,6 +190,21 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
 }
 .phc-consultation-consent input { flex: 0 0 auto; width: auto; min-height: 0; margin: 0; }
 .phc-consultation-panel audio { display: block; width: 100%; }
+.phc-consultation-panel pre,
+.phc-consultation-panel dd,
+#phc-case-print dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+.phc-consultation-panel dt,
+#phc-case-print dt { font-weight: 700; }
+.phc-consultation-panel dd,
+#phc-case-print dd { margin: 0 0 .65rem; }
+.phc-rubric-comparison { margin: .75rem 0; }
+@media print {
+  body:has(#phc-case-print) { overflow: visible !important; background: white; color: black; }
+  body:has(#phc-case-print) > :not(#phc-case-print) { display: none !important; }
+  #phc-case-print[hidden] { display: block !important; font-size: 11pt; }
+  #phc-case-print p { color: black; }
+  #phc-case-print :is(h2,h3,dt) { break-after: avoid; }
+}
 .phc-consultation-panel label input[type="checkbox"] { width: auto; margin-right: .5rem; }
 .phc-consultation-review .card { margin: .75rem 0 0; padding: .75rem; }
 .phc-consultation-review .kent-study-table :is(ul, ol) { margin: 0; padding-left: .9rem; }

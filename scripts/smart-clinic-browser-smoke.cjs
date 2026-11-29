@@ -226,6 +226,7 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button',{name:'Search repertory',exact:true}).click();
     await page.getByLabel('Search historical rubrics').waitFor();
     await page.getByLabel('Patient-reported history').fill('Headache and cough.');
+    await page.getByRole('button',{name:'Analyze case notes and transcript',exact:true}).click();
     await page.getByLabel('Live historical study chart').getByText('head pain',{exact:true}).waitFor();
     assert.equal(await page.getByLabel('Editable transcript preview').inputValue(),'');
     const matchingHead = page.getByLabel('Live historical study chart')
@@ -333,6 +334,30 @@ const srv = http.createServer(async (req,res) => {
     await direct.click();
     await page.getByRole('heading',{name:'Historical medicine grade chart'}).waitFor();
     await page.getByText('Historical grade totals',{exact:true}).waitFor();
+    await page.getByText('Compare historical grades',{exact:true}).click();
+    await page.getByLabel('First medicine',{exact:true}).selectOption({label:'Bryonia alba'});
+    const comparison = page.getByRole('table',{name:'Historical grade comparison',exact:true});
+    await comparison.getByRole('row').filter({hasText:'Pressing'}).getByRole('cell',{name:'3',exact:true}).waitFor();
+    await page.getByText('PHC case-review prompt',{exact:true}).click();
+    await page.getByText(/Organize explicitly labelled facts/).waitFor();
+    await page.getByText('Case record and PDF',{exact:true}).click();
+    await page.getByRole('heading',{name:'PHC consultation record'}).waitFor();
+    const caseRecord = page.getByText('Case record and PDF',{exact:true}).locator('..');
+    await caseRecord.getByText('Synthetic note',{exact:true}).waitFor();
+    await caseRecord.getByText('Not recorded',{exact:true}).first().waitFor();
+    await caseRecord.getByText(/Head → Pain → Pressing → Coughing/).waitFor();
+    await page.evaluate(() => { window.print = () => {}; });
+    await page.getByRole('button',{name:'Print or save PDF',exact:true}).click();
+    await page.emulateMedia({media:'print'});
+    assert.ok(await page.locator('#phc-case-print').isVisible());
+    assert.equal(await page.locator('#appView').isVisible(),false);
+    assert.equal(await page.locator('#editor').isVisible(),false);
+    const casePdf = await page.pdf();
+    assert.equal(casePdf.subarray(0,5).toString(),'%PDF-');
+    assert.ok(casePdf.length > 10000);
+    await page.emulateMedia({media:'screen'});
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('#phc-case-print').count(),0);
     assert.equal(await direct.isEnabled(),false);
     await page.getByRole('button',{name:/^Remove Head → Pain → Pressing → Coughing.*\(Kent\)$/}).click();
     assert.equal(await direct.isEnabled(),true);

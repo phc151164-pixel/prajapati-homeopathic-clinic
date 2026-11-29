@@ -15,6 +15,17 @@
     'Sleep, appetite and thirst', 'Patient-reported mood or stress',
     'Past and family history', 'Current medicines and allergies'
   ];
+  const caseRecordHeadings = ['Chief complaint', 'Duration', 'Patient history', ...classicalHeadings.slice(1),
+    'Mental symptoms', 'Physical symptoms', 'Investigations or lab results'];
+  const caseReviewPrompt = [
+    'Prepare a draft consultation record from the clinician’s notes and the editable transcript.',
+    'Keep the original Hindi, Hinglish or English excerpt for each reported symptom. Add concise English search terms on a separate line.',
+    'Separate distinct symptoms. Keep reported timing, triggers, relief and accompanying details with the correct symptom. Flag unclear or conflicting wording for review.',
+    'Organize explicitly labelled facts under case history, complaints, modalities, mental and physical symptoms, sleep and appetite, investigations, and clinician-entered follow-up. Mark missing information as Not recorded. Keep unlabelled material as source notes.',
+    'Search only the available historical repertory. Show the chapter, exact rubric path, edition and page for each match. Ask the clinician to confirm each rubric before including it in a historical comparison.',
+    'Use source grades as printed and show unknown grades as unverified. Keep published grades separate by edition.',
+    'Record clinician observations and follow-up as entered. Do not infer a diagnosis, recommend treatment, select remedies, or generate prescriptions.'
+  ].join('\n\n');
   function draftChart(transcript) {
     return transcript.split(/\n/u).map(line => {
       const label = line.match(/^\s*([^:：]+)[:：]\s*(.+)$/u);
@@ -29,6 +40,24 @@
       const prefix = match.slice(0, match.indexOf(heading)).trim();
       return (offset ? prefix + '\n' : '') + heading + ': ';
     }));
+  }
+
+  function caseRecordSections(notes, observations, followUp) {
+    const sections = new Map(caseRecordHeadings.map(heading => [heading, []]));
+    const headings = new Map(caseRecordHeadings.map(heading => [normalize(heading), heading]));
+    const other = [];
+    let current = other;
+    for (const line of draftChart(notes).split(/\r?\n/u)) {
+      const match = line.match(/^\s*([^:：]+)[:：]\s*(.*)$/u);
+      const heading = match && headings.get(normalize(match[1]).trim());
+      if (heading) current = sections.get(heading);
+      if ((heading ? match[2] : line).trim()) current.push((heading ? match[2] : line).trim());
+    }
+    const result = Array.from(sections, ([label, lines]) => ({label, value: lines.join('\n')}));
+    result.push({label: 'Unlabelled source notes', value: other.join('\n')},
+      {label: 'Clinician observations', value: observations.trim()},
+      {label: 'Clinician follow-up plan', value: followUp.trim()});
+    return result;
   }
 
   const symptomVocabulary = [
@@ -288,6 +317,16 @@
     return sections;
   }
 
+  function sourceMedicineGrades(rubric) {
+    const medicines = new Map();
+    for (const {name, grade} of rubric.medicines || []) {
+      const key = normalize(name).trim();
+      if (!medicines.has(key)) medicines.set(key, {name, grades: new Set()});
+      medicines.get(key).grades.add(grade);
+    }
+    return medicines;
+  }
+
   function historicalGradeTotals(rubrics) {
     const documents = new Map();
     for (const rubric of rubrics) {
@@ -296,13 +335,7 @@
       const group = documents.get(key);
       if (group.rubrics.has(rubric.id)) continue;
       group.rubrics.add(rubric.id);
-      const entries = new Map();
-      for (const {name, grade} of rubric.medicines || []) {
-        const medicine = normalize(name).trim();
-        if (!entries.has(medicine)) entries.set(medicine, {name, grades: new Set()});
-        entries.get(medicine).grades.add(grade);
-      }
-      for (const [medicine, {name, grades}] of entries) {
+      for (const [medicine, {name, grades}] of sourceMedicineGrades(rubric)) {
         if (!group.rows.has(medicine)) group.rows.set(medicine, {name, matched: 0, graded: 0, total: 0});
         const row = group.rows.get(medicine);
         row.matched++;
@@ -319,7 +352,8 @@
   }
 
   if (typeof module !== 'undefined') {
-    module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext, medicineSections, historicalGradeTotals};
+    module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
+      medicineSections, historicalGradeTotals, caseRecordSections};
     return;
   }
 
@@ -525,6 +559,65 @@
     return {...entry, ...await kentDetails.get(entry.id)};
   }
 
+  function historicalComparison(rubrics) {
+    const box = node('details');
+    box.className = 'phc-rubric-comparison';
+    box.append(node('summary', 'Compare historical grades'));
+    const medicines = new Map();
+    const entries = Array.from(rubrics, rubric => {
+      const grades = sourceMedicineGrades(rubric);
+      for (const [key, {name}] of grades) {
+        if (!medicines.has(key)) medicines.set(key, name);
+      }
+      return {rubric, grades};
+    });
+    if (!medicines.size) {
+      box.append(node('p', 'No historical medicine entries for the confirmed rubrics.'));
+      return box;
+    }
+    const choices = Array.from(medicines).sort((a, b) => a[1].localeCompare(b[1]));
+    const controls = node('div');
+    controls.className = 'form-grid';
+    const selectors = ['First medicine', 'Second medicine'].map(text => {
+      const label = node('label', text);
+      const select = node('select');
+      select.setAttribute('aria-label', text);
+      select.add(new Option('Choose a medicine', ''));
+      for (const [key, name] of choices) select.add(new Option(name, key));
+      label.append(select);
+      controls.append(label);
+      return select;
+    });
+    const out = node('div');
+    function render() {
+      out.replaceChildren();
+      const chosen = [...new Set(selectors.map(select => select.value).filter(Boolean))];
+      if (!chosen.length) return;
+      const table = node('table');
+      table.className = 'kent-study-table';
+      table.setAttribute('aria-label', 'Historical grade comparison');
+      const heading = table.createTHead().insertRow();
+      for (const label of ['Confirmed rubric and source', ...chosen.map(key => medicines.get(key))]) {
+        heading.append(node('th', label));
+      }
+      const body = table.createTBody();
+      for (const {rubric, grades} of entries) {
+        const row = body.insertRow();
+        row.insertCell().textContent = rubric.label + ' · ' + rubric.edition + ' · ' + rubric.pageLabel;
+        for (const key of chosen) {
+          const source = grades.get(key)?.grades;
+          const grade = source?.values().next().value;
+          row.insertCell().textContent = !source ? 'Not listed'
+            : source.size === 1 && [1, 2, 3].includes(grade) ? String(grade) : 'Unverified';
+        }
+      }
+      out.append(table);
+    }
+    for (const select of selectors) select.addEventListener('change', render);
+    box.append(controls, out);
+    return box;
+  }
+
   function sourceExcerpt(lines, expanded = false) {
     const box = node('details');
     box.open = expanded;
@@ -652,6 +745,12 @@
       liveChart.setAttribute('aria-label', 'Live historical study chart');
       const liveStatus = node('p');
       liveStatus.setAttribute('role', 'status');
+      const moreSymptoms = action('Show earlier excerpts', () => {
+        excerptLimit += 30;
+        refreshLiveChart();
+      });
+      moreSymptoms.hidden = true;
+      let excerptLimit = 30;
       let liveIndex;
       let chartVersion = 0;
       let liveTimer;
@@ -694,14 +793,21 @@
         const text = reviewText();
         liveChart.replaceChildren();
         liveStatus.textContent = '';
+        moreSymptoms.hidden = true;
         if (!text) return;
-        const excerpts = transcriptExcerpts(text)
-          .map(excerpt => ({excerpt, ...rubricSearchContext(excerpt)})).slice(-30);
+        const allExcerpts = transcriptExcerpts(text);
+        const excerpts = allExcerpts.slice(-excerptLimit).map(excerpt => ({excerpt, ...rubricSearchContext(excerpt)}));
+        liveStatus.textContent = 'Finding historical rubric matches…';
         try {
           const entries = studyEntries(await library());
-          const matches = await historicalMatches(entries, excerpts.map(({terms, chapter, broaderTerms}) => ({
-            query: terms, chapter, broaderTerms
-          })), 5, sources);
+          const matches = [];
+          for (let offset = 0; offset < excerpts.length; offset += 30) {
+            if (version !== chartVersion || !preview.isConnected) return;
+            const batch = excerpts.slice(offset, offset + 30).map(({terms, chapter, broaderTerms}) => ({
+              query: terms, chapter, broaderTerms
+            }));
+            matches.push(...await historicalMatches(entries, batch, 5, sources));
+          }
           if (version !== chartVersion || !preview.isConnected) return;
           const table = node('table');
           table.className = 'kent-study-table';
@@ -759,7 +865,10 @@
             row.insertCell().append(candidates);
           }
           liveChart.append(table);
-          liveStatus.textContent = 'Draft suggestions. Review each excerpt and select the matching rubric to build the chart.';
+          const matched = matches.filter(result => result.total > 0).length;
+          liveStatus.textContent = 'Reviewed ' + excerpts.length + ' of ' + allExcerpts.length +
+            ' excerpts. ' + matched + ' with historical matches. Confirm each rubric you want to compare.';
+          moreSymptoms.hidden = excerpts.length >= allExcerpts.length;
         } catch (error) {
           if (version === chartVersion) liveStatus.textContent = error.message;
         }
@@ -834,20 +943,65 @@
         else ui.message('There is not enough room to insert every heading.', true, 'editorMessage');
         history.focus();
       });
-      const notesToRubrics = action('Review case notes for rubrics', () => {
-        if (!history.value.trim()) {
-          ui.message('Enter case notes first.', true, 'editorMessage');
+      const notesToRubrics = action('Analyze case notes and transcript', () => {
+        if (!history.value.trim() && !preview.value.trim()) {
+          ui.message('Enter case notes or add a transcript first.', true, 'editorMessage');
           return;
         }
         includeHistory = true;
         refreshLiveChart();
+        reviewTitle.focus();
         void showStudy().catch(error => { studyStatus.textContent = error.message; });
       });
+      const record = node('details');
+      const recordBody = node('div');
+      function renderRecord() {
+        const notes = history.value.trim();
+        const transcriptText = preview.value.trim();
+        const sections = caseRecordSections(notes, fields[1].querySelector('textarea').value,
+          fields[2].querySelector('textarea').value);
+        const list = node('dl');
+        for (const {label, value} of sections) {
+          list.append(node('dt', label), node('dd', value || 'Not recorded'));
+        }
+        if (transcriptText && transcriptText !== notes) {
+          list.append(node('dt', 'Transcript · original wording'), node('dd', transcriptText));
+        }
+        const rubricList = node('ul');
+        for (const rubric of selection.values()) {
+          rubricList.append(node('li', rubric.label + ' · ' + rubric.edition + ' · ' + rubric.pageLabel));
+        }
+        if (!selection.size) rubricList.append(node('li', 'No historical rubrics confirmed.'));
+        recordBody.replaceChildren(node('h2', 'PHC consultation record'),
+          node('p', 'Draft from this workspace. Verify the wording before sharing.'), list,
+          node('h3', 'Confirmed historical rubric references'), rubricList);
+      }
+      record.addEventListener('toggle', () => { if (record.open) renderRecord(); });
+      const print = action('Print or save PDF', () => {
+        if (!consent.box.querySelector('input:checked')) {
+          ui.message('Confirm patient consent for case notes before exporting the record.', true, 'editorMessage');
+          consent.box.querySelector('input').focus();
+          return;
+        }
+        renderRecord();
+        const output = node('article');
+        output.id = 'phc-case-print';
+        output.hidden = true;
+        output.append(...Array.from(recordBody.children, child => child.cloneNode(true)));
+        document.body.append(output);
+        window.addEventListener('afterprint', () => output.remove(), {once: true});
+        window.print();
+      });
+      record.append(node('summary', 'Case record and PDF'), action('Refresh case record', renderRecord), print, recordBody);
+      const prompt = node('details');
+      prompt.append(node('summary', 'PHC case-review prompt'), node('pre', caseReviewPrompt));
+      const reviewTitle = node('h3', 'Live symptom and rubric draft');
+      reviewTitle.tabIndex = -1;
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
       const tools = [recorder, upload, transcript];
-      const review = [ui.el('h3', 'Live symptom and rubric draft'), importKent, liveStatus, liveChart, useTranscript, openStudy, studyStatus, study];
-      const caseFields = [detail, ...fields, chart, classical, formatDraft, notesToRubrics, searchRubrics];
+      const review = [reviewTitle, importKent, liveStatus, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
+      const caseFields = [detail, ...fields, notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
       if (mode === 'record') recorder.open = true;
       if (mode === 'upload') {
         upload.open = true;
@@ -1920,7 +2074,7 @@
             }
             summary.append(totals);
           }
-          gradeChart.prepend(summary);
+          gradeChart.prepend(historicalComparison(selected.values()), summary);
         }
       } else {
         selection.append(node('li', 'No rubrics selected.'));

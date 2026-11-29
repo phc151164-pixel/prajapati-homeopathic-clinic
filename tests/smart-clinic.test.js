@@ -215,6 +215,20 @@ test('Hindi and Hinglish Mind excerpts use English Kent headings independently',
   }
 });
 
+test('structured case records preserve labelled facts and unlabelled source wording', () => {
+  const {caseRecordSections} = require('../public/assets/smart-clinic.js');
+  const record = Object.fromEntries(caseRecordSections(
+    'Notes in Hinglish\nमुख्य शिकायत: रात में खाँसी\nअवधि: 2 days\n\nChief complaint: डर\nInvestigations or lab results:\n',
+    'Clinician entered observation', 'Follow-up date discussed'
+  ).map(({label, value}) => [label, value]));
+  assert.equal(record['Chief complaint'], 'रात में खाँसी\nडर');
+  assert.equal(record.Duration, '2 days');
+  assert.equal(record['Unlabelled source notes'], 'Notes in Hinglish');
+  assert.equal(record['Investigations or lab results'], '');
+  assert.equal(record['Clinician observations'], 'Clinician entered observation');
+  assert.equal(record['Clinician follow-up plan'], 'Follow-up date discussed');
+});
+
 test('historical grade sums stay within an edition and exclude missing or conflicting grades', () => {
   const {historicalGradeTotals} = require('../public/assets/smart-clinic.js');
   const kent = (id, medicines) => ({id, source: 'Kent', edition: 'Kent scan', medicines});
