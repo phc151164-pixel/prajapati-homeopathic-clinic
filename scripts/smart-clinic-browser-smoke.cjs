@@ -334,6 +334,9 @@ const srv = http.createServer(async (req,res) => {
     await direct.click();
     await page.getByRole('heading',{name:'Historical medicine grade chart'}).waitFor();
     await page.getByText('Historical grade totals',{exact:true}).waitFor();
+    await page.getByRole('columnheader',{name:'Verified grade sum'}).waitFor();
+    assert.equal(await page.getByText('Historical grade totals',{exact:true}).locator('..').locator('tbody tr')
+      .first().locator('td').last().innerText(), '3');
     await page.getByText('Compare historical grades',{exact:true}).click();
     await page.getByLabel('First medicine',{exact:true}).selectOption({label:'Bryonia alba'});
     const comparison = page.getByRole('table',{name:'Historical grade comparison',exact:true});
@@ -536,10 +539,18 @@ const srv = http.createServer(async (req,res) => {
         await suggestions.getByRole('button',{name:/^Back →.*Lumbar/}).first().waitFor();
         const fear = suggestions.getByRole('row').filter({hasText:'अंधेरे से डर लगता है'});
         await fear.getByText('fear dark',{exact:true}).waitFor();
+        const fearDraft = fear.getByRole('checkbox',{name:/^Draft match: Mind → FEAR.*→ dark$/i});
+        await fearDraft.waitFor();
+        assert.equal(await fearDraft.isChecked(),true);
+        assert.equal(await mobile.getByRole('heading',{name:'Historical medicine grade chart'}).count(),0);
         await fear.getByRole('button',{name:/^Mind → FEAR.*→ dark/i}).first().click();
         assert.equal(await mobile.getByLabel('English rubric search terms').inputValue(),'fear dark');
         const focus = suggestions.getByRole('row').filter({hasText:'ध्यान नहीं लगता'});
         await focus.getByRole('button',{name:/^Mind → CONCENTRATION.*→ difficult/i}).first().waitFor();
+        await fearDraft.uncheck();
+        await mobile.getByRole('button',{name:'Confirm checked rubrics',exact:true}).click();
+        await mobile.getByRole('heading',{name:'Historical medicine grade chart'}).waitFor();
+        assert.equal(await mobile.getByRole('button',{name:/^Remove Mind → FEAR.*→ dark/i}).count(),0);
         await suggestions.getByRole('row').filter({hasText:'jaldi gussa aata hai'})
           .getByRole('button',{name:/^Mind → ANGER/i}).first().waitFor();
         assert.equal(await suggestions.getByRole('row').filter({hasText:'शायद मुझे घबराहट होती है'})

@@ -347,7 +347,8 @@
       }
     }
     return [...documents.values()].map(({source, edition, rubrics, rows}) => ({
-      source, edition, selected: rubrics.size, rows: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name))
+      source, edition, selected: rubrics.size,
+      rows: [...rows.values()].sort((a, b) => b.matched - a.matched || b.total - a.total || a.name.localeCompare(b.name))
     }));
   }
 
@@ -402,7 +403,7 @@
   function openKent() {
     if (!kentAccount || !window.DecompressionStream || !window.indexedDB || !window.Worker) return Promise.resolve();
     if (kentReady) return kentReady;
-    const worker = new Worker('/assets/kent-index-worker.js?v=5');
+    const worker = new Worker('/assets/kent-index-worker.js?v=6');
     kentWorker = worker;
     worker.onmessage = ({data}) => {
       const pending = kentPending.get(data.id);
@@ -514,13 +515,13 @@
     pageLabel: 'PDF page ' + rubric.page, privateKent: true
   });
 
-  async function historicalMatches(entries, queries, limit, preferredSources = ['Kent', 'Boericke']) {
+  async function historicalMatches(entries, queries, limit, preferredSources = ['Kent', 'Boericke'], prepareDraft = false) {
     await openKent().catch(() => {});
     const usePrivateKent = kentCount > 0 && preferredSources.includes('Kent');
     const usable = entries.filter(entry => preferredSources.includes(entry.source) &&
       (!usePrivateKent || entry.source !== 'Kent'));
     const lookup = usePrivateKent ? queries.flatMap(({query, chapter, broaderTerms}) =>
-      [query, broaderTerms || ''].map(term => ({query: term, chapter, limit}))) : [];
+      [{query, chapter, limit, draft: prepareDraft}, {query: broaderTerms || '', chapter, limit}]) : [];
     const privateMatches = lookup.length ? await kentRequest('search', {queries: lookup}) : [];
     return queries.map(({query, chapter}, index) => {
       const terms = normalize(query).trim().split(/\s+/u);
@@ -530,9 +531,22 @@
       const broader = !exact?.total && !fallback.length && Boolean(privateMatches[index * 2 + 1]?.total);
       const local = broader ? privateMatches[index * 2 + 1] : exact;
       const matches = (local?.matches || []).map(kentRubric);
+      let draftRubric;
+      if (prepareDraft && chapter && !broader) {
+        const queryWords = new Set(normalize(query).match(/[\p{L}\p{M}\d]+/gu) || []);
+        const exactPaths = [...(exact?.exactPaths || []).map(kentRubric), ...fallback.filter(entry => {
+          const words = new Set(normalize(entry.path.join(' ').replace(/\([^)]*\)/gu, '')).match(/[\p{L}\p{M}\d]+/gu) || []);
+          return words.size === queryWords.size && [...words].every(word => queryWords.has(word));
+        })];
+        const source = preferredSources.find(name => exactPaths.some(rubric => rubric.source === name));
+        const top = exactPaths.filter(rubric => rubric.source === source);
+        if (top.length === 1) draftRubric = top[0];
+      }
+      const ordered = [...matches, ...fallback].sort((a, b) =>
+        preferredSources.indexOf(a.source) - preferredSources.indexOf(b.source));
       return {total: (local?.total || 0) + fallback.length, broader, fullKent: usePrivateKent,
-        matches: [...matches, ...fallback]
-          .sort((a, b) => preferredSources.indexOf(a.source) - preferredSources.indexOf(b.source)).slice(0, limit)};
+        matches: draftRubric ? [draftRubric, ...ordered.filter(entry => entry.id !== draftRubric.id)].slice(0, limit)
+          : ordered.slice(0, limit), draftRubric};
     });
   }
 
@@ -745,6 +759,35 @@
       liveChart.setAttribute('aria-label', 'Live historical study chart');
       const liveStatus = node('p');
       liveStatus.setAttribute('role', 'status');
+      const selection = new Map();
+      const skippedDrafts = new Set();
+      let draftChecks = [];
+      let draftVersion = 0;
+      let confirmingDrafts = false;
+      const confirmDrafts = action('Confirm checked rubrics', async () => {
+        const version = draftVersion;
+        const entries = draftChecks.filter(({check, rubric}) => check.checked && !selection.has(rubric.id))
+          .map(({rubric}) => rubric);
+        if (confirmingDrafts || version !== chartVersion || !entries.length) return;
+        confirmingDrafts = true;
+        syncDraftControls();
+        try {
+          const panel = await showStudy();
+          await panel?.addBatch(entries, () => version === chartVersion && preview.isConnected);
+        } catch (error) {
+          studyStatus.textContent = error.message;
+        } finally {
+          confirmingDrafts = false;
+          syncDraftControls();
+        }
+      });
+      function syncDraftControls() {
+        confirmDrafts.hidden = !draftChecks.length;
+        confirmDrafts.disabled = confirmingDrafts || chartVersion !== draftVersion ||
+          !draftChecks.some(({check, rubric}) => check.checked && !selection.has(rubric.id));
+        for (const {check, rubric} of draftChecks) check.disabled = confirmingDrafts || selection.has(rubric.id);
+      }
+      confirmDrafts.hidden = true;
       const moreSymptoms = action('Show earlier excerpts', () => {
         excerptLimit += 30;
         refreshLiveChart();
@@ -757,7 +800,6 @@
       let includeHistory = mode === 'manual';
       const reviewText = () => [preview.value.trim(), includeHistory ? history.value.trim() : '']
         .filter(Boolean).join('\n');
-      const selection = new Map();
       let studyPanel, studyLoading;
       const study = node('div');
       const studyStatus = node('p');
@@ -783,6 +825,7 @@
               control.disabled = chosen;
               control.textContent = chosen ? 'Rubric selected' : 'Use rubric';
             }
+            syncDraftControls();
           }});
           return studyPanel;
         })().finally(() => { studyLoading = undefined; });
@@ -792,6 +835,8 @@
         const version = ++chartVersion;
         const text = reviewText();
         liveChart.replaceChildren();
+        draftChecks = [];
+        syncDraftControls();
         liveStatus.textContent = '';
         moreSymptoms.hidden = true;
         if (!text) return;
@@ -806,7 +851,7 @@
             const batch = excerpts.slice(offset, offset + 30).map(({terms, chapter, broaderTerms}) => ({
               query: terms, chapter, broaderTerms
             }));
-            matches.push(...await historicalMatches(entries, batch, 5, sources));
+            matches.push(...await historicalMatches(entries, batch, 5, sources, true));
           }
           if (version !== chartVersion || !preview.isConnected) return;
           const table = node('table');
@@ -820,7 +865,7 @@
             const row = body.insertRow();
             for (const value of [excerpt, terms || 'English terms need review']) row.insertCell().textContent = value;
             const candidates = node('ul');
-            const {matches: rubrics, total, broader, fullKent} = matches[i];
+            const {matches: rubrics, total, broader, fullKent, draftRubric} = matches[i];
             if (broader) candidates.append(node('li', 'Broader source rubrics. Check the missing qualifier.'));
             for (const rubric of rubrics) {
               const item = node('li');
@@ -849,6 +894,23 @@
                 confirm.disabled = true;
                 confirm.textContent = 'Rubric selected';
               }
+              if (rubric.id === draftRubric?.id) {
+                const key = excerpt + '\n' + rubric.id;
+                const draft = node('label');
+                draft.className = 'checkbox';
+                const check = node('input');
+                check.type = 'checkbox';
+                check.checked = !skippedDrafts.has(key);
+                check.setAttribute('aria-label', 'Draft match: ' + rubric.label);
+                check.addEventListener('change', () => {
+                  if (check.checked) skippedDrafts.delete(key);
+                  else skippedDrafts.add(key);
+                  syncDraftControls();
+                });
+                draft.append(check, node('span', 'Exact source match · draft'));
+                item.prepend(draft);
+                draftChecks.push({check, rubric});
+              }
               confirm.dataset.rubric = rubric.id;
               confirm.setAttribute('aria-label', 'Use rubric: ' + rubric.label + ' (' + rubric.source + ')');
               item.append(confirm);
@@ -861,13 +923,15 @@
                   : 'No matching source rubric. Review the excerpt or revise the search terms.';
               candidates.append(node('li', note));
             }
-              if (total > rubrics.length) candidates.append(node('li', 'Showing ' + rubrics.length + ' of ' + total + ' matches.'));
+            if (total > rubrics.length) candidates.append(node('li', 'Showing ' + rubrics.length + ' of ' + total + ' matches.'));
             row.insertCell().append(candidates);
           }
           liveChart.append(table);
+          draftVersion = version;
+          syncDraftControls();
           const matched = matches.filter(result => result.total > 0).length;
           liveStatus.textContent = 'Reviewed ' + excerpts.length + ' of ' + allExcerpts.length +
-            ' excerpts. ' + matched + ' with historical matches. Confirm each rubric you want to compare.';
+            ' excerpts. ' + matched + ' with historical matches. Review the checked draft matches or choose another rubric.';
           moreSymptoms.hidden = excerpts.length >= allExcerpts.length;
         } catch (error) {
           if (version === chartVersion) liveStatus.textContent = error.message;
@@ -875,6 +939,7 @@
       }
       function refreshLiveChart() {
         chartVersion++;
+        syncDraftControls();
         clearTimeout(liveTimer);
         liveTimer = setTimeout(updateLiveChart, 180);
         studyPanel?.refreshTranscript();
@@ -1000,7 +1065,7 @@
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
       const tools = [recorder, upload, transcript];
-      const review = [reviewTitle, importKent, liveStatus, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
+      const review = [reviewTitle, importKent, liveStatus, confirmDrafts, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
       const caseFields = [detail, ...fields, notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
       if (mode === 'record') recorder.open = true;
       if (mode === 'upload') {
@@ -1915,25 +1980,29 @@
         void renderResults();
       }
     });
-    async function addRubric(entry, stillCurrent = () => true) {
-      if (saving || pending.has(entry.id) || selected.has(entry.id)) return false;
+    async function addRubrics(entries, stillCurrent = () => true) {
+      if (saving) return false;
+      const unique = new Map(entries.map(entry => [entry.id, entry]));
+      const additions = [...unique.values()].filter(entry => !pending.has(entry.id) && !selected.has(entry.id));
+      if (!additions.length) return false;
       const index = indexVersion;
-      pending.add(entry.id);
+      for (const entry of additions) pending.add(entry.id);
       status.textContent = 'Loading source rubric…';
       try {
-        const rubric = await loadRubric(entry);
+        const rubrics = await Promise.all(additions.map(loadRubric));
         if (index !== indexVersion || !stillCurrent()) return false;
-        selected.set(entry.id, rubric);
+        for (const rubric of rubrics) selected.set(rubric.id, rubric);
         return true;
       } catch (error) {
         if (index === indexVersion) status.textContent = error.message;
         return false;
       } finally {
-        pending.delete(entry.id);
+        for (const entry of additions) pending.delete(entry.id);
         if (status.textContent === 'Loading source rubric…') status.textContent = '';
         renderSelection();
       }
     }
+    const addRubric = (entry, stillCurrent) => addRubrics([entry], stillCurrent);
     async function renderResults(preferredId) {
       const request = ++version;
       const query = input.value.trim();
@@ -2056,7 +2125,8 @@
           const summary = node('details');
           summary.open = true;
           summary.append(node('summary', 'Historical grade totals'));
-          summary.append(node('p', 'Totals add the source grades from your selected rubrics. Entries with missing or conflicting grades are left out of the sum.'));
+          summary.append(node('p', 'Historical source coverage. Rows are ordered by the number of confirmed rubrics listing each medicine, then by the sum of verified source grades.'));
+          summary.append(node('p', 'Missing or conflicting grades count as a source match when the medicine is listed. Grade totals use verified grades only.'));
           for (const {edition, selected: count, rows} of historicalGradeTotals(selected.values())) {
             if (!rows.length) continue;
             const totals = node('table');
@@ -2064,7 +2134,7 @@
             const caption = totals.createCaption();
             caption.textContent = edition + ' · ' + count + ' selected';
             const labels = totals.createTHead().insertRow();
-            for (const label of ['Medicine', 'Rubric matches', 'Grade sum']) labels.append(node('th', label));
+            for (const label of ['Medicine', 'Rubric matches', 'Verified grade sum']) labels.append(node('th', label));
             const body = totals.createTBody();
             for (const {name, matched, graded, total} of rows) {
               const row = body.insertRow();
@@ -2111,7 +2181,8 @@
     refreshIndex();
     container.replaceChildren(panel);
     if (!sessionStudy) container.prepend(kentPrivateReader(), boerickeOcrReader(), studyWorkflow());
-    return {refreshTranscript, refreshIndex, review: reviewExcerpt, add: addRubric, focusSearch: () => input.focus()};
+    return {refreshTranscript, refreshIndex, review: reviewExcerpt, add: addRubric, addBatch: addRubrics,
+      focusSearch: () => input.focus()};
   }
 
   const medicineNames = new Map(Object.entries({

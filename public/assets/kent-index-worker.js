@@ -128,15 +128,20 @@ async function storage(mode, blob) {
 }
 
 function search(queries) {
-  return queries.map(({query, chapter: preferredChapter, limit}) => {
+  return queries.map(({query, chapter: preferredChapter, limit, draft}) => {
     const chapterFilter = preferredChapter ? normalize(preferredChapter) : '';
     const terms = [...new Set(normalize(query).match(/[\p{L}\p{M}\d]+/gu) || [])];
     if (!terms.length || !rubrics) return {total: 0, matches: []};
     const matches = [];
+    const exactPaths = [];
     for (const {rubric, words, title, rootWords, chapter} of rubrics.values()) {
       if (chapterFilter && chapter !== chapterFilter) continue;
       const searchable = chapterFilter ? chapter + ' ' + title : words;
       if (!terms.every(term => searchable.includes(term))) continue;
+      if (draft && chapterFilter && exactPaths.length < 2) {
+        const pathTerms = new Set(title.match(/[\p{L}\p{M}\d]+/gu) || []);
+        if (pathTerms.size === terms.length && terms.every(term => pathTerms.has(term))) exactPaths.push(rubric);
+      }
       const relevance = terms.reduce((score, term) => {
         if (chapter === term && !chapterFilter) return score + 4;
         const directRoot = chapterFilter && rootWords.includes(term);
@@ -145,7 +150,7 @@ function search(queries) {
       matches.push({rubric, relevance});
     }
     matches.sort((a, b) => b.relevance - a.relevance || a.rubric.label.length - b.rubric.label.length);
-    return {total: matches.length, matches: matches.slice(0, limit).map(({rubric}) => rubric)};
+    return {total: matches.length, matches: matches.slice(0, limit).map(({rubric}) => rubric), exactPaths};
   });
 }
 
