@@ -20,6 +20,9 @@ const keynotes = require(path.join(root,'docs/allen-keynotes-index.json'));
 const repertory = require(path.join(root,'docs/kent-repertory-index.json'));
 const patientId = '11111111-1111-4111-8111-111111111111';
 const visitId = '22222222-2222-4222-8222-222222222222';
+const newPatientId = '33333333-3333-4333-8333-333333333333';
+const newVisitId = '44444444-4444-4444-8444-444444444444';
+let newPatient, newVisit;
 const csp = fs.readFileSync(path.join(root, 'netlify.toml'), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)[1];
 let progress, document, signedIn = true;
 const srv = http.createServer(async (req,res) => {
@@ -37,8 +40,30 @@ const srv = http.createServer(async (req,res) => {
     if (!signedIn) return json({error:'Sign in'},401);
     if (url.pathname.endsWith('/doctor-dashboard')) {
       const patient={id:patientId,full_name:'Synthetic patient',patient_id:'PHC-000001',mobile:'0000000000',registered_at:'2026-01-01'};
+      if (body.action === 'patient_save') {
+        assert.equal(body.data.name, 'Synthetic new patient');
+        assert.equal(body.data.mobile, '9999900000');
+        assert.equal(body.data.id, undefined);
+        newPatient = {id:newPatientId, full_name:body.data.name, patient_id:'PHC-000002',
+          mobile:body.data.mobile, registered_at:'2026-01-01'};
+        return json({result:{id:newPatientId}});
+      }
+      if (body.action === 'visit_save') {
+        assert.equal(body.data.patient_id, newPatientId);
+        assert.equal(body.data.kind, 'new');
+        assert.equal(body.data.id, undefined);
+        newVisit = {id:newVisitId, visit_date:body.data.date, visit_time:body.data.time,
+          kind:body.data.kind, mode:body.data.mode, state:'planned'};
+        return json({result:{id:newVisitId}});
+      }
       if (section==='patients') return json({items:[patient],has_more:false});
-      if (section==='patient') return json({patient,summary:{completed:0,upcoming:1},visits:[{id:visitId,visit_date:'2026-11-25',visit_time:'11:00',kind:'followup',mode:'walkin',state:'planned'}]});
+      if (section==='patient') {
+        const summary = {completed:0,upcoming:1};
+        if (url.searchParams.get('patientId')===newPatientId) {
+          return json({patient:newPatient,summary,visits:newVisit?[newVisit]:[]});
+        }
+        return json({patient,summary,visits:[{id:visitId,visit_date:'2026-11-25',visit_time:'11:00',kind:'followup',mode:'walkin',state:'planned'}]});
+      }
       return json({items:[],bookings:[],counts:{},stats:{},has_more:false});
     }
     if (section === 'kent-index') {
@@ -61,7 +86,9 @@ const srv = http.createServer(async (req,res) => {
       assert.ok(wav.readUInt32LE(40) <= 800000);
       return json({text: wav.readUInt32LE(40) === 800000 ? 'पहला हिस्सा' : 'दूसरा हिस्सा'});
     }
-    if (section === 'consultation') return json({document:document||null});
+    if (section === 'consultation') return json({
+      document:url.searchParams.get('visitId')===newVisitId?null:document||null
+    });
     if (body.action === 'reference_opened') {
       progress = {...progress, book_id: body.bookId, last_opened: new Date().toISOString()};
       return json({progress});
@@ -126,6 +153,25 @@ const srv = http.createServer(async (req,res) => {
     const primary = page.getByLabel('Primary repertory');
     const secondary = page.getByLabel('Secondary repertory');
     assert.equal(await primary.inputValue(),'Kent');
+    await page.setViewportSize({width:390,height:844});
+    await page.getByRole('button',{name:/Record consultation/}).click();
+    await page.getByRole('button',{name:'+ Add new patient',exact:true}).click();
+    await page.getByRole('heading',{name:'Register patient',exact:true}).waitFor();
+    await page.getByLabel('Full name').fill('Synthetic new patient');
+    await page.getByLabel('10-digit mobile').fill('9999900000');
+    await page.locator('#editorSave').click();
+    await page.getByRole('heading',{name:'Add manual visit',exact:true}).waitFor();
+    assert.equal(await page.getByLabel('Consultation type').inputValue(),'new');
+    await page.locator('#editorSave').click();
+    await page.getByRole('heading',{name:'Consultation document',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Start recording',exact:true}).waitFor();
+    await page.locator('#closeEditor').click();
+    await page.getByRole('heading',{name:'Synthetic new patient',exact:true}).waitFor();
+    assert.equal(newPatient.id,newPatientId);
+    assert.equal(newVisit.id,newVisitId);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({width:1280,height:900});
+    await nav('Overview');
     await primary.selectOption('Boericke');
     assert.equal(await secondary.inputValue(),'');
     await secondary.selectOption('Kent');
