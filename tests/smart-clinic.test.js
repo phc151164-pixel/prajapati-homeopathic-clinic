@@ -189,3 +189,19 @@ test('transcript search separates additional Kent chapters and keeps unclear exc
     assert.deepEqual(contexts(text), [{terms:'', chapter:''}]);
   }
 });
+
+test('historical grade sums stay within an edition and exclude missing or conflicting grades', () => {
+  const {historicalGradeTotals} = require('../public/assets/smart-clinic.js');
+  const kent = (id, medicines) => ({id, source: 'Kent', edition: 'Kent scan', medicines});
+  const first = kent('a', [{name:'Alpha',grade:3}, {name:'alpha',grade:3},
+    {name:'Beta',grade:null}, {name:'Gamma',grade:1}, {name:'Gamma',grade:2}]);
+  const second = kent('b', [{name:'Alpha',grade:2}]);
+  const other = {id:'a',source:'Boericke',edition:'Boericke scan',medicines:[{name:'Alpha',grade:1}]};
+  assert.deepEqual(historicalGradeTotals([first, second, first, other]), [
+    {source:'Kent',edition:'Kent scan',selected:2,rows:[
+      {name:'Alpha',matched:2,graded:2,total:5}, {name:'Beta',matched:1,graded:0,total:0},
+      {name:'Gamma',matched:1,graded:0,total:0}
+    ]},
+    {source:'Boericke',edition:'Boericke scan',selected:1,rows:[{name:'Alpha',matched:1,graded:1,total:1}]}
+  ]);
+});

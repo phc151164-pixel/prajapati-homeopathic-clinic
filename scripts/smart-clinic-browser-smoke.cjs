@@ -178,9 +178,11 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button',{name:/Write case notes/}).click();
     await page.getByRole('button',{name:'Open patient',exact:true}).click();
     await page.getByRole('button',{name:'Continue with this visit',exact:true}).click();
+    await page.getByRole('button',{name:'Search repertory',exact:true}).click();
+    await page.getByLabel('Search historical rubrics').waitFor();
     await page.getByLabel('Patient-reported history').fill('Headache and cough.');
-    await page.getByRole('button',{name:'Review case notes for rubrics',exact:true}).click();
     await page.getByLabel('Live historical study chart').getByText('head pain',{exact:true}).waitFor();
+    assert.equal(await page.getByLabel('Editable transcript preview').inputValue(),'');
     const matchingHead = page.getByLabel('Live historical study chart')
       .getByRole('row').filter({hasText:'head pain'}).getByRole('button').first();
     assert.match(await matchingHead.innerText(), /Boericke/);
@@ -271,12 +273,16 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Stop recording'}).click();
     await page.locator('audio[src^="blob:"]').waitFor();
     assert.match(await page.getByLabel('Editable transcript preview').inputValue(), /sar dard hai aur khansi bhi hai/);
-    await page.getByRole('button', {name: 'Review symptoms and find rubrics'}).click();
-    await page.getByRole('button', {name: 'Chief complaint sar dard hai', exact: true}).click();
-    assert.equal(await page.getByLabel('English rubric search terms').inputValue(), 'head pain');
-    await page.getByRole('button', {name: 'Find matching rubrics'}).click();
-    await page.getByRole('button', {name: /Add Head → Pain → Pressing → Coughing/}).click();
-    await page.getByRole('cell', {name: 'Kent', exact: true}).waitFor();
+    await page.getByLabel('Search historical rubrics').waitFor();
+    assert.equal(await page.getByRole('heading', {name:'Historical medicine grade chart'}).count(),0);
+    const direct = liveStudy.getByRole('button',{name:/^Use rubric: Head → Pain → Pressing → Coughing.*\(Kent\)$/});
+    await direct.click();
+    await page.getByRole('heading',{name:'Historical medicine grade chart'}).waitFor();
+    await page.getByText('Historical grade totals',{exact:true}).waitFor();
+    assert.equal(await direct.isEnabled(),false);
+    await page.getByRole('button',{name:/^Remove Head → Pain → Pressing → Coughing.*\(Kent\)$/}).click();
+    assert.equal(await direct.isEnabled(),true);
+    assert.equal(await page.getByRole('heading',{name:'Historical medicine grade chart'}).count(),0);
     if (kentFile) {
       await page.getByText('Private Kent index', {exact: true}).click();
       const picker = page.getByLabel('Choose reconciled Kent JSONL.GZ');
@@ -303,7 +309,8 @@ const srv = http.createServer(async (req,res) => {
       const search = page.getByLabel('Search historical rubrics');
       await search.fill('head pain pressing coughing while');
       await page.getByRole('button', {name: /Add Head → PAIN, headache in general → Pressing .* → coughing, while/}).click();
-      const grade = page.getByRole('row').filter({hasText: 'Bryonia Alba'});
+      const grade = page.getByRole('table',{name:'Historical source grade entries'})
+        .getByRole('row').filter({hasText: /Pressing.*Bryonia Alba/});
       await grade.getByRole('cell', {name: '3', exact: true}).waitFor();
       const pressing = page.getByRole('button', {name:/^Remove Head → .*Pressing .*coughing, while/}).locator('..');
       await pressing.getByText('Show PDF source excerpt', {exact:true}).click();
