@@ -61,8 +61,8 @@
   }
 
   const symptomVocabulary = [
-    [/स[िे]र\s+(?:में\s+)?(?:बहुत\s+|तेज़?\s+)?दर्द|\b(?:sar|sir|seer)\s+(?:me(?:in)?\s+)?(?:(?:bahut|bohut|tez)\s+)?dard\b|\bheadache\b/giu, 'head pain', 'Head'],
-    [/ख[ााँं]+स[ीि](?:\s|[।,.!?;]|$)|\b(?:khansi|khasi|khaansi|khaasi|cough(?:ing)?)\b/giu, 'cough', 'Cough'],
+    [/स[िे]र\s*(?:में\s+|का\s+)?(?:(?:बहुत|तेज\u093c?)\s+)?(?:दर्द|पीड़ा)|\b(?:sar|sir|seer)\s*(?:me(?:in)?\s+|ka\s+)?(?:(?:bahut|bohut|tez)\s+)?dard\b|\bheadaches?\b/giu, 'head pain', 'Head'],
+    [/ख[ााँं]+स[ीि](?:\s|[।,.!?;]|$)|(?:खाँस|खांस)(?:ना|ती|ता|ते)|\b(?:khans[iy]|khasi|khaansi|khaasi|cough(?:s|ing)?)\b/giu, 'cough', 'Cough'],
     [/दबाव|dabav|dabaav|pressing/giu, 'pressing'],
     [/दाहिनी तरफ|दाईं तरफ|dahini taraf|right side/giu, 'right'],
     [/बाईं तरफ|baayi taraf|bain taraf|left side/giu, 'left'],
@@ -84,7 +84,7 @@
     ['restlessness', /बेचैन|अशांत|\b(?:bechain\w*|restless\w*|uneasy)\b/iu],
     ['fear', /डर|भय|खौफ|ख़ौफ़|\b(?:dar|darr|bhay|khauf|fear\w*|afraid|scared)\b/iu],
     ['anger', /गुस्सा|गुस्स[ेा]|क्रोध|\b(?:guss[ae]|gussa|krodh|angry|anger)\b/iu],
-    ['irritability', /चिड़चिड़|चिडचिड|झुंझल|झुँझल|\b(?:chidchid\w*|chidhchid\w*|jhunjhla\w*|irritab\w*|annoyed easily)\b/iu],
+    ['irritability', /चि[ड़ड]चि[ड़ड]|झुंझल|झुँझल|\b(?:chidchid\w*|chidhchid\w*|jhunjhla\w*|irritab\w*|annoyed easily|easily annoyed)\b/iu],
     ['sadness', /उदास(?!ीन)|मायूस|मन\s*(?:भारी|उखड़ा)|\b(?:udaas(?:i)?|udas(?:i)?|mayus\w*|sad|sadness|low mood|feeling down)\b/iu],
     ['weeping', /रोना|रो\s+(?:पड़|दे|दिया)|आ[ँं]सू\s*(?:आ|निकल)|\b(?:rona|ro pad\w*|cry|cries|crying|weeping|tearful)\b/iu],
     ['grief', /शोक|\b(?:shok|grief|griev\w*|bereave\w*)\b/iu],
@@ -105,24 +105,27 @@
     ['quarrelsome', /झगड़ालू|झगडालू|\b(?:jhagdalu|jhagdaalu|quarrelsome)\b/iu]
   ];
   const chapterVocabulary = [
-    ['Vertigo', 'vertigo', /चक्कर|\b(?:chakkar|dizzy|dizziness|vertigo)\b/iu],
+    ['Vertigo', 'vertigo', /चक्कर|(?:सिर|कमरा|दुनिया)\s+घूमत|\b(?:chakkar|dizzy|dizziness|vertigo|room (?:is )?spinning)\b/iu],
     ['Eye', 'pain', /आँख(?:ों)?\s*(?:में\s*)?दर्द|आंख(?:ों)?\s*(?:में\s*)?दर्द|\b(?:eye pain|aankh (?:mein |me )?dard)\b/iu],
     ['Vision', 'dim', /धुंधला\s*(?:दिख|देख)|धुँधला\s*(?:दिख|देख)|\b(?:blurred vision|blurry vision|dhundhla dikh)\b/iu],
     ['Ear', 'pain', /कान\s*(?:में\s*)?दर्द|\b(?:earache|ear pain|kaan (?:mein |me )?dard)\b/iu],
     ['Hearing', 'impaired', /कम\s*सुनाई|सुनाई\s*कम|\b(?:hearing loss|poor hearing|kam sunai)\b/iu],
     ['Nose', 'sneezing', /छींक|\b(?:chheenk|cheenk|sneez\w*)\b/iu],
-    ['Nose', 'discharge', /नाक\s*(?:बह|से पानी)|\b(?:runny nose|naak beh\w*)\b/iu],
+    ['Nose', 'discharge', /नाक\s*(?:बह|से\s*पानी)|\b(?:runny nose|nasal discharge|naak (?:beh\w*|se paani))\b/iu],
+    ['Nose', 'obstruction', /नाक\s*(?:बंद|बन्द|जाम|भरी)|\b(?:blocked nose|stuffy nose|nasal congestion|naak (?:band|bandh|jam))\b/iu],
+    ['Nose', 'coryza', /[ज़ज][ुू]काम|न[ज़ज]ला|\b(?:zukaa?m|jukaa?m|nazla|nazala|cold in (?:the )?head|coryza)\b/iu],
+    ['Chill', 'chilliness', /ठ[ंण]ड(?:ी)?\s*लग|\b(?:thand lag\w*|feel(?:s|ing)? cold|chilliness)\b/iu],
     ['Face', 'pain', /चेहरे\s*(?:में\s*)?दर्द|\b(?:facial pain|face pain|chehre (?:mein |me )?dard)\b/iu],
     ['Mouth', 'dryness', /मुँह\s*सूख|मुंह\s*सूख|\b(?:dry mouth|munh sookh\w*)\b/iu],
     ['Teeth', 'pain', /दाँत\s*(?:में\s*)?दर्द|दांत\s*(?:में\s*)?दर्द|\b(?:toothache|tooth pain|daant (?:mein |me )?dard)\b/iu],
     ['Throat', 'pain', /गल[ेा]\s*(?:में\s*)?(?:दर्द|खराश)|\b(?:sore throat|throat pain|gale (?:mein |me )?(?:dard|kharash))\b/iu],
     ['External Throat', 'swelling', /गर्दन\s*(?:में\s*|की\s*)?सूजन|\b(?:neck swelling|swollen neck|gardan (?:mein |me )?sujan)\b/iu],
-    ['Stomach', 'nausea', /मतली|जी मिचल|\b(?:matli|jee michal|nausea|nauseous)\b/iu],
-    ['Stomach', 'vomiting', /उल्टी|उलटी|\b(?:ulti|vomit\w*)\b/iu],
+    ['Stomach', 'nausea', /मतली|जी\s*मिचल|उल्?टी\s*(?:जैसा|की इच्छा|आने जैसा)|\b(?:matli|j[ie]+ michal\w*|nausea|nauseous|queasy|feel like vomiting)\b/iu],
+    ['Stomach', 'vomiting', /उल्?टी(?!\s*(?:जैसा|की इच्छा|आने जैसा))|\b(?:ulti|vomit(?:ed|ing|s)?|throw(?:ing)? up|threw up)\b/iu],
     ['Stomach', 'thirst', /प्यास|प्‍यास|\b(?:pyaas|pyas|thirsty|thirst)\b/iu],
     ['Abdomen', 'pain', /पेट\s*(?:में\s*)?दर्द|\b(?:abdominal pain|belly pain|stomachache|pet (?:mein |me )?dard)\b/iu],
-    ['Rectum', 'constipation', /कब्ज़?|\b(?:kabz|constipat\w*)\b/iu],
-    ['Rectum', 'diarrh', /दस्त|\b(?:dast|diarrh[oe]+a)\b/iu],
+    ['Rectum', 'constipation', /कब्[ज़ज]|क़ब्[ज़ज]|\b(?:kab[sz]|qabz|constipat\w*)\b/iu],
+    ['Rectum', 'diarrh', /दस्त|पतल[ेा]\s*(?:मल|दस्त)|\b(?:dast|loose motions?|diarrh[oe]+a)\b/iu],
     ['Stool', 'hard', /सख्त\s*मल|कड़ा\s*मल|\b(?:hard stools?|sakht mal)\b/iu],
     ['Bladder', 'urging frequent', /बार[ -]*बार\s*(?:पेशाब|मूत्र)|\b(?:frequent urination|baar baar peshab)\b/iu],
     ['Kidneys', 'pain', /गुर्द[ेो]\s*(?:में\s*)?दर्द|\b(?:kidney pain|gurde (?:mein |me )?dard)\b/iu],
@@ -134,16 +137,30 @@
     ['Larynx and Trachea', 'hoarseness', /आवा[ज़ज]\s*(?:बैठ|भारी)|\b(?:hoarse(?:ness)?|awaz baith\w*)\b/iu],
     ['Respiration', 'difficult', /साँस\s*फूल|सांस\s*फूल|साँस\s*लेने\s*में\s*दिक्कत|\b(?:shortness of breath|difficulty breathing|saans phool\w*)\b/iu],
     ['Expectoration', 'bloody', /बलगम\s*में\s*खून|\b(?:blood in (?:the )?phlegm|bloody sputum|balgam mein khoon)\b/iu],
-    ['Chest', 'pain', /सीने\s*(?:में\s*)?दर्द|\b(?:chest pain|seene (?:mein |me )?dard)\b/iu],
+    ['Chest', 'pain', /(?:सीने|छाती)\s*(?:में\s*)?(?:दर्द|पीड़ा)|\b(?:chest pain|(?:seene|chha?ati) (?:mein |me )?dard)\b/iu],
+    ['Chest', 'palpitation', /दिल\s*(?:बहुत\s+)?तेज\u093c?\s*धड़क|दिल\s*की\s*(?:तेज\u093c?\s+)?धड़कन\s*(?:बढ़|तेज\u093c?)|\b(?:palpitations?|racing heart|heart (?:is )?racing|dil tez dhadak\w*)\b/iu],
     ['Back', 'pain lumbar', /कमर\s*(?:में\s*)?दर्द|\b(?:lower back pain|kamar (?:mein |me )?dard)\b/iu],
     ['Back', 'pain', /पीठ\s*(?:में\s*)?दर्द|\b(?:back pain|backache|peeth (?:mein |me )?dard)\b/iu],
     ['Sleep', 'sleeplessness', /अनिद्रा|नींद\s*(?:की कमी|आने में दिक्कत)|\b(?:insomnia|sleeplessness|trouble sleeping)\b/iu],
     ['Chill', 'shaking', /कंपकंपी|कँपकँपी|\b(?:shivering|kapkapi|chills)\b/iu],
     ['Fever', 'heat in general', /बुखार|\b(?:bukhar|fever)\b/iu],
     ['Perspiration', 'profuse', /बहुत\s*पसीना|ज्यादा\s*पसीना|\b(?:excessive sweating|sweating a lot|zyada pasina)\b/iu],
-    ['Skin', 'itching', /खुजली|\b(?:khujli|itching|itchy)\b/iu],
+    ['Skin', 'itching', /खुजली|खुजाल|\b(?:khujli|khujali|itching|itchy|pruritus)\b/iu],
+    ['Skin', 'eruptions', /त्वचा\s*(?:पर|पे)\s*(?:लाल\s+)?(?:चकत्त[ेा]|दाने)|\b(?:skin rash|rash on (?:my |the )?skin|skin eruptions?)\b/iu],
     ['Generalities', 'weakness', /कमज़ोरी|कमजोरी|\b(?:general weakness|weakness|kamzori|kamjori)\b/iu],
+    ['Generalities', 'weariness', /थकान|थकावट|\b(?:thakaan|thakan|thakawat|tiredness|fatigue|weariness|exhaustion)\b/iu],
   ];
+  // Here absence describes a symptom in its own right; it is not a positive match for the opposite symptom.
+  const absenceVocabulary = [
+    ['Stomach', 'appetite wanting', /भूख\s*न(?:हीं|ही)\s*(?:लग|है)|\b(?:bhookh? (?:nahi|nahin|nhi) lag\w*|no appetite|loss of appetite)\b/iu],
+    ['Stomach', 'thirstless', /प्यास\s*न(?:हीं|ही)\s*(?:लग|है)|\b(?:pyaa?s (?:nahi|nahin|nhi) lag\w*|no thirst|thirstless)\b/iu],
+    ['Sleep', 'sleeplessness', /नींद\s*न(?:हीं|ही)\s*(?:आ|लग)|\b(?:neend (?:nahi|nahin|nhi) aa\w*|(?:cannot|can['’]t) sleep)\b/iu],
+    ['Nose', 'smell lost', /(?:गंध|महक)\s*न(?:हीं|ही)\s*(?:आ|महसूस)|\b(?:loss of smell|(?:cannot|can['’]t) smell)\b/iu]
+  ];
+  function matchesRubricTerm(text, term, chapter) {
+    if (chapter === 'Stomach' && term === 'thirst') return /\bthirst\b/u.test(text);
+    return text.includes(term);
+  }
   const spokenFillers = new Set('i have has had am feel feeling got get getting feels there is are was were be been it its my me a an the to of in on at for from with very really some much little also too and or please patient reports says said chief complaint duration this that just one two three four five six seven eight nine ten day days week weeks month months'.split(' '));
   function spokenEnglishTerms(text) {
     if (!/^[a-z\d\s,'’()-]+$/iu.test(text)) return '';
@@ -156,7 +173,17 @@
     ['crowd', /भीड़|भीड|\b(?:bheed|bhid|crowd\w*)\b/iu],
     ['night', /रात|\b(?:raat|night)\b/iu]
   ];
-  const chapterHits = text => chapterVocabulary.filter(([, , pattern]) => pattern.test(text));
+  function chapterHits(text) {
+    const absence = absenceVocabulary.filter(([, , pattern]) => pattern.test(text));
+    const remaining = absence.reduce((value, [, , pattern]) => value.replace(pattern, ' '), text);
+    const hits = chapterVocabulary.filter(([, , pattern]) => pattern.test(remaining));
+    // “Nausea” and “feel like vomiting” can describe the same sensation.
+    if (hits.some(([, term]) => term === 'nausea') &&
+        /\bfeel like vomiting\b|उल्?टी\s*(?:जैसा|की इच्छा|आने जैसा)/iu.test(remaining)) {
+      return [...absence, ...hits.filter(([, term]) => term !== 'vomiting')];
+    }
+    return [...absence, ...hits];
+  }
   const extremityLocations = [
     [/घुटन[ाेों]|\b(?:ghutn[ae]|ghutan[ae]|knees?)\b/iu, 'knee'],
     [/टखन[ाेों]|\b(?:takhn[ae]|ankles?)\b/iu, 'ankle'],
@@ -196,7 +223,7 @@
   ];
   const hasHead = /स[िे]र|\b(?:head|sir|seer|sar)\b/iu;
   const findTerms = (rules, text) => rules.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
-  const negation = /(?:नहीं|नही|बिना)|\b(?:no|not|never|without|nahi|nahin|nhi)\b/iu;
+  const negation = /(?:नहीं|नही|बिना)|\b(?:no|not|never|without|den(?:y|ies|ied)|nahi|nahin|nhi)\b|\b\w+n['’]t\b/iu;
   const uncertain = /\?|शायद|संभवतः|\b(?:maybe|possibly|whether|perhaps|shayad)\b/iu;
   const mindDifficultyPhrases = new Set(['concentration difficult', 'forgetful', 'confidence want self', 'company aversion', 'impatience']);
   function unresolvedNegation(text) {
@@ -204,15 +231,19 @@
     if (!negation.test(text)) return false;
     const afterKnownDifficulties = mindVocabulary.reduce((rest, [term, pattern]) =>
       mindDifficultyPhrases.has(term) ? rest.replace(pattern, ' ') : rest, text);
-    return negation.test(afterKnownDifficulties);
+    return negation.test(absenceVocabulary.reduce((rest, [, , pattern]) => rest.replace(pattern, ' '), afterKnownDifficulties));
   }
-  const clauseBoundary = /\s*(?:[,，]|(?<![\p{L}\p{M}])(?:and|aur|और|तथा|or(?=\s+[^,]+\bbhi\b))(?![\p{L}\p{M}]))\s*/iu;
+  const clauseBoundary = /\s*(?:[,，]|(?<![\p{L}\p{M}])(?:and also|साथ ही|साथ में|and|aur|और|तथा|or(?=\s+[^,]+\bbhi\b))(?![\p{L}\p{M}]))\s*/iu;
+  const contrastBoundary = /\s*,?\s+(?:लेकिन|मगर|परंतु|lekin|magar|but)\s+/iu;
+  const ambiguousCold = /^(?:(?:मुझे|mujhe|i have)\s+)?(?:सर्दी|ठंड|sardi|sardee|thand|cold)(?:\s+(?:है|hai|hoti hai|होती है))?[.!।]?$/iu;
+  const normalizePhrase = text => text.normalize('NFC').replace(/[\u200c\u200d]/gu, '').replace(/[^\S\n]+/gu, ' ');
   const symptomTerms = new Set(['head pain', 'cough', 'nausea', 'vomiting', 'diarrh', 'constipation', 'vertigo', 'thirst', 'fever']);
   function detectedTerms(text) {
     return symptomVocabulary.filter(([pattern]) => text.search(pattern) !== -1);
   }
 
   function hasSymptom(text) {
+    text = normalizePhrase(text);
     if (mindVocabulary.some(([, pattern]) => pattern.test(text)) ||
         chapterHits(text).length || detectedTerms(text).some(([, term]) => symptomTerms.has(term))) return true;
     return findTerms(regionalSymptoms, text).length > 0 &&
@@ -222,10 +253,15 @@
   const relativeClause = /^(?:when|while|during|with)\b|^(?:जब|जैसे ही)\s/u;
   function transcriptExcerpts(text) {
     const excerpts = [];
-    for (const sentence of text.match(/[^.!?।;\n]+[?]?/gu)?.map(part => part.trim()).filter(Boolean) || []) {
+    const sentences = text.match(/[^.!?।॥;\n]+[?]?/gu) || [];
+    const clauses = sentences.flatMap(sentence => {
+      const parts = sentence.split(contrastBoundary);
+      return !uncertain.test(sentence) && parts.every(hasSymptom) ? parts : [sentence];
+    });
+    for (const sentence of clauses.map(part => part.trim()).filter(Boolean)) {
       // A qualifier such as “and pressure” belongs to the preceding symptom.
       // Keep negated lists together so an uncertain negation cannot turn into an affirmed symptom.
-      if (unresolvedNegation(sentence) || uncertain.test(sentence)) {
+      if (unresolvedNegation(normalizePhrase(sentence)) || uncertain.test(sentence)) {
         excerpts.push(sentence);
         continue;
       }
@@ -244,6 +280,7 @@
   }
 
   function rubricSearchContext(text) {
+    text = normalizePhrase(text);
     if (unresolvedNegation(text) || uncertain.test(text)) return {terms: '', chapter: ''};
     const matches = detectedTerms(text);
     const location = findTerms(extremityLocations, text)[0];
@@ -294,11 +331,21 @@
       return {terms: query, chapter};
     }
     if (regionalHits.length > 1) return {terms: '', chapter: ''};
+    if (ambiguousCold.test(text.trim())) return {terms: '', chapter: ''};
     return {terms: terms.join(' ') || spokenEnglishTerms(text), chapter: ''};
   }
 
   function englishSearchTerms(text) {
     return rubricSearchContext(text).terms;
+  }
+
+  function repertorySearchQuery(input, chapter = '', broaderTerms) {
+    if (unresolvedNegation(normalizePhrase(input)) || uncertain.test(input)) return {query: '', chapter, needsReview: true};
+    if (chapter) return {query: input, chapter, broaderTerms};
+    const phrase = rubricSearchContext(input);
+    if (phrase.chapter) return {query: phrase.terms, chapter: phrase.chapter, broaderTerms: phrase.broaderTerms};
+    const needsReview = !phrase.terms && (/\p{Script=Devanagari}/u.test(input) || ambiguousCold.test(input));
+    return {query: needsReview ? '' : input, chapter, needsReview};
   }
 
   function medicineSections(text) {
@@ -368,7 +415,7 @@
 
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
-      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd};
+      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery};
     return;
   }
 
@@ -417,7 +464,7 @@
   function openKent() {
     if (!kentAccount || !window.DecompressionStream || !window.indexedDB || !window.Worker) return Promise.resolve();
     if (kentReady) return kentReady;
-    const worker = new Worker('/assets/kent-index-worker.js?v=6');
+    const worker = new Worker('/assets/kent-index-worker.js?v=7');
     kentWorker = worker;
     worker.onmessage = ({data}) => {
       const pending = kentPending.get(data.id);
@@ -540,7 +587,8 @@
     return queries.map(({query, chapter}, index) => {
       const terms = normalize(query).trim().split(/\s+/u);
       const fallback = query.trim() ? usable.filter(entry =>
-        (!chapter || normalize(entry.chapter) === normalize(chapter)) && terms.every(term => entry.words.includes(term))) : [];
+        (!chapter || normalize(entry.chapter) === normalize(chapter)) &&
+          terms.every(term => matchesRubricTerm(entry.words, term, chapter))) : [];
       const exact = privateMatches[index * 2];
       const broader = !exact?.total && !fallback.length && Boolean(privateMatches[index * 2 + 1]?.total);
       const local = broader ? privateMatches[index * 2 + 1] : exact;
@@ -2096,11 +2144,18 @@
     const addRubric = (entry, stillCurrent) => addRubrics([entry], stillCurrent);
     async function renderResults(preferredId) {
       const request = ++version;
-      const query = input.value.trim();
-      const chapter = chapterPicker.value || reviewChapter;
-      const browsing = !query && Boolean(chapterPicker.value);
+      const raw = input.value.trim();
+      const pickedChapter = chapterPicker.value;
+      const browsing = !raw && Boolean(pickedChapter);
+      const lookupQuery = repertorySearchQuery(raw, reviewChapter, reviewBroaderTerms);
+      const chapter = pickedChapter || lookupQuery.chapter;
+      const {query, needsReview} = lookupQuery;
       pager.hidden = true;
       results.replaceChildren();
+      if (needsReview) {
+        results.append(node('li', 'Enter one clear symptom or an English rubric heading to search.'));
+        return;
+      }
       if (!query && !browsing) {
         results.append(node('li', 'Choose a Kent chapter to read its rubrics, or search by symptom.'));
         return;
@@ -2113,13 +2168,14 @@
           lookup = {...batch, matches: batch.matches.map(kentRubric), fullKent: true};
         } else {
           [lookup] = await historicalMatches(entries, [{query, chapter,
-            broaderTerms: chapterPicker.value ? undefined : reviewBroaderTerms}], 40,
-            chapterPicker.value ? ['Kent'] : options.sources);
+            broaderTerms: !pickedChapter || pickedChapter === lookupQuery.chapter ? lookupQuery.broaderTerms : undefined}], 40,
+            pickedChapter ? ['Kent'] : options.sources);
         }
         const {matches, total, broader, fullKent} = lookup;
         if (request !== version) return;
         if (preferredId) matches.sort((a, b) => Number(b.id === preferredId) - Number(a.id === preferredId));
         results.replaceChildren();
+        if (!browsing && query !== raw) results.append(node('li', 'English lookup: ' + chapter + ' → ' + query));
         for (const entry of matches) {
           const item = node('li');
           const add = action('Add ' + entry.label + ' (' + entry.source + ')', async () => {
@@ -2150,8 +2206,8 @@
           results.append(item);
         }
         if (broader) results.prepend(node('li', 'Broader source rubrics. Check the missing qualifier.'));
-        if (!total) results.append(node('li', !fullKent && fullKentChapters.has(reviewChapter)
-          ? kentIndexHint(reviewChapter, options.sources)
+        if (!total) results.append(node('li', !fullKent && fullKentChapters.has(chapter)
+          ? kentIndexHint(chapter, options.sources)
           : 'No matching rubrics in the current index.'));
         if (browsing && total) {
           results.prepend(node('li', chapter + ' · rubrics ' + (browseOffset + 1) + '–' +

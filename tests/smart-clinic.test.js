@@ -256,6 +256,38 @@ test('Hindi and Hinglish Mind excerpts use English Kent headings independently',
   }
 });
 
+test('Hindi, Hinglish and English equivalents lead to the same historical search', () => {
+  const {transcriptExcerpts, rubricSearchContext, repertorySearchQuery} = require('../public/assets/smart-clinic.js');
+  for (const [chapter, terms, phrases] of [
+    ['Head','head pain',['सिरदर्द','sar ka dard','headache']],
+    ['Nose','coryza',['ज़ुकाम','jukam','cold in the head']],
+    ['Nose','obstruction',['नाक बन्द है','naak jam hai','stuffy nose']],
+    ['Chill','chilliness',['ठंड लगती है','thand lagti hai','feeling cold']],
+    ['Stomach','nausea',['उल्टी जैसा लगता है','ji michal raha hai','feel like vomiting']],
+    ['Stomach','thirstless',['प्यास नहीं लगती','pyaas nahi lagti','no thirst']],
+    ['Stomach','appetite wanting',['भूख नहीं लगती','bhook nahi lagti','loss of appetite']],
+    ['Sleep','sleeplessness',['नींद नहीं आती','neend nahi aati','can’t sleep']],
+    ['Chest','palpitation',['दिल तेज़ धड़कता है','dil tez dhadakta hai','racing heart']]
+  ]) {
+    for (const phrase of phrases) {
+      assert.deepEqual(rubricSearchContext(phrase), {chapter,terms},phrase);
+      assert.equal(repertorySearchQuery(phrase).query,terms,phrase);
+      assert.equal(repertorySearchQuery(phrase).chapter,chapter,phrase);
+    }
+  }
+  assert.deepEqual(transcriptExcerpts('नींद नहीं आती, साथ ही नाक बंद है').map(rubricSearchContext), [
+    {chapter:'Sleep',terms:'sleeplessness'}, {chapter:'Nose',terms:'obstruction'}
+  ]);
+  assert.deepEqual(transcriptExcerpts('खाँसी नहीं है लेकिन सिरदर्द है।').map(rubricSearchContext), [
+    {chapter:'',terms:''}, {chapter:'Head',terms:'head pain'}
+  ]);
+  for (const phrase of ['खाँसी नहीं है','सर्दी है','mujhe sardi hai','cold','doesn’t have a cough','शायद चक्कर']) {
+    assert.equal(rubricSearchContext(phrase).terms,'',phrase);
+    assert.equal(repertorySearchQuery(phrase).needsReview,true,phrase);
+  }
+  assert.equal(repertorySearchQuery('head pain pressing coughing').query,'head pain pressing coughing');
+});
+
 test('structured case records preserve labelled facts and unlabelled source wording', () => {
   const {caseRecordSections} = require('../public/assets/smart-clinic.js');
   const record = Object.fromEntries(caseRecordSections(

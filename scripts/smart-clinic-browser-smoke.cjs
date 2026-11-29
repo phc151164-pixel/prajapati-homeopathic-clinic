@@ -290,7 +290,7 @@ const srv = http.createServer(async (req,res) => {
 
     assert.equal(await page.locator('#nav').getByRole('button', {name: 'Repertory', exact: true, includeHidden: true}).count(), 0);
     await nav('Repertorisation');
-    await page.getByLabel('Search historical rubrics').fill('khansi');
+    await page.getByLabel('Search historical rubrics').fill('head pain pressing coughing');
     await page.getByRole('button', {name: /Add Head → Pain → Pressing → Coughing/}).click();
     await page.getByRole('cell', {name: 'Kent', exact: true}).waitFor();
     await page.getByRole('button', {name: 'Save study list'}).click();
@@ -562,6 +562,11 @@ const srv = http.createServer(async (req,res) => {
         await mobile.getByRole('button',{name:'Next rubrics',exact:true}).click();
         await mobile.getByText('Nose · rubrics 41–80 of 1375',{exact:true}).waitFor();
         await chapters.selectOption('');
+        await mobile.getByLabel('Search historical rubrics').fill('नाक बन्द है');
+        await mobile.getByText('English lookup: Nose → obstruction',{exact:true}).waitFor();
+        await mobile.getByRole('button',{name:/^Add Nose → OBSTRUCTION \(Kent\)$/i}).waitFor();
+        await mobile.getByLabel('Search historical rubrics').fill('khansi');
+        await mobile.getByText('English lookup: Cough → cough',{exact:true}).waitFor();
         await mobile.getByLabel('Search historical rubrics').fill('pain knee');
         await mobile.getByRole('button',{name:/^Add Extremities → PAIN → Knee \(Kent\)$/i}).waitFor();
         await mobile.locator('#dashboardMenu > summary').click();

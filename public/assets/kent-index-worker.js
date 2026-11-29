@@ -137,7 +137,9 @@ function search(queries) {
     for (const {rubric, words, title, rootWords, chapter} of rubrics.values()) {
       if (chapterFilter && chapter !== chapterFilter) continue;
       const searchable = chapterFilter ? chapter + ' ' + title : words;
-      if (!terms.every(term => searchable.includes(term))) continue;
+      if (!terms.every(term => chapterFilter === 'stomach' && term === 'thirst'
+        ? /\bthirst\b/u.test(searchable)
+        : searchable.includes(term))) continue;
       if (draft && chapterFilter && exactPaths.length < 2) {
         const pathTerms = new Set(title.match(/[\p{L}\p{M}\d]+/gu) || []);
         if (pathTerms.size === terms.length && terms.every(term => pathTerms.has(term))) exactPaths.push(rubric);
