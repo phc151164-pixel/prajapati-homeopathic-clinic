@@ -50,8 +50,32 @@
     [/बुखार|\bbukhar\b|fever/giu, 'fever']
   ];
   // Common spoken phrases mapped to words printed in Kent's chapter/rubric headings.
+  const mindVocabulary = [
+    ['anxiety', /घबरा(?:हट|ता|ती|ते|ना)|चिंता|चिन्ता|फिक्र|फ़िक्र|\b(?:ghabra\w*|chinta|fikar|fikr|worried|worry|anxious|anxiety)\b/iu],
+    ['restlessness', /बेचैन|अशांत|\b(?:bechain\w*|restless\w*|uneasy)\b/iu],
+    ['fear', /डर|भय|खौफ|ख़ौफ़|\b(?:dar|darr|bhay|khauf|fear\w*|afraid|scared)\b/iu],
+    ['anger', /गुस्सा|गुस्स[ेा]|क्रोध|\b(?:guss[ae]|gussa|krodh|angry|anger)\b/iu],
+    ['irritability', /चिड़चिड़|चिडचिड|झुंझल|झुँझल|\b(?:chidchid\w*|chidhchid\w*|jhunjhla\w*|irritab\w*|annoyed easily)\b/iu],
+    ['sadness', /उदास(?!ीन)|मायूस|मन\s*(?:भारी|उखड़ा)|\b(?:udaas(?:i)?|udas(?:i)?|mayus\w*|sad|sadness|low mood|feeling down)\b/iu],
+    ['weeping', /रोना|रो\s+(?:पड़|दे|दिया)|आ[ँं]सू\s*(?:आ|निकल)|\b(?:rona|ro pad\w*|cry|cries|crying|weeping|tearful)\b/iu],
+    ['grief', /शोक|\b(?:shok|grief|griev\w*|bereave\w*)\b/iu],
+    ['despair', /हताश|निराशा|उम्मीद\s*खो|\b(?:hataash\w*|nirasha|despair|hopeless\w*)\b/iu],
+    ['concentration difficult', /ध्यान\s*(?:न(?:हीं|ही)\s*लग|भटक|लगाने में (?:दिक्कत|मुश्किल))|एकाग्र\S*\s*(?:में (?:दिक्कत|कमी)|न(?:हीं|ही))|\b(?:dhya+n (?:nahi|nahin|nhi) lag\w*|dhya+n bhatak\w*|(?:difficulty|trouble) (?:with |in )?(?:concentrating|concentration|focusing)|(?:cannot|can't|can’t) (?:focus|concentrate))\b/iu],
+    ['forgetful', /भूल\s*(?:जा|गया|गई)|भुलक्कड़|याद\s*(?:न(?:हीं|ही)\s*रह|दाश्त\s*कम[ज़ज]ोर)|\b(?:bhool ja\w*|bhul ja\w*|yaad (?:nahi|nahin|nhi) reh\w*|forget\w*|poor memory|weak memory)\b/iu],
+    ['confidence want self', /आत्म[-\s]?विश्वास\s*(?:कम|की कमी|न(?:हीं|ही))|\b(?:atma\s*vishwas kam|self[- ]confidence (?:is )?low|(?:low|lack of) (?:self[- ]?)?confidence)\b/iu],
+    ['company aversion', /अकेल[ेी]\s*(?:रहना|रहने)\s*पसंद|लोगों\s*से\s*मिलने\s*का\s*मन\s*न(?:हीं|ही)|\b(?:akel[ei] rehna pasand|prefer(?:s)? to be alone|avoid(?:s|ing)? company|aversion to company)\b/iu],
+    ['dwells past disagreeable', /पुरानी\s*(?:बुरी|दुखद)\s*बातें\s*(?:सोच|याद)|\b(?:purani (?:buri|dukhi) baat\w* (?:soch|yaad)\w*|dwell\w* on (?:bad |unpleasant )?past events)\b/iu],
+    ['offended easily', /बात\s*बात\s*(?:पर\s*)?बुरा\s*लग|जल्दी\s*बुरा\s*लग|\b(?:jaldi bura lag\w*|easily offended|offended easily)\b/iu],
+    ['suspicious', /शक\s*(?:कर|हो|रह)|संदेह\s*कर|\b(?:shak kar\w*|shak ho\w*|suspicious|mistrustful)\b/iu],
+    ['jealousy', /ईर्ष्या|इर्ष्या|\b(?:irshya|eershya|jealous\w*)\b/iu],
+    ['impatience', /अधीर|सब्र\s*न(?:हीं|ही)|\b(?:adheer\w*|sabr (?:nahi|nahin|nhi)|impatien\w*)\b/iu],
+    ['indifference', /उदासीन|\b(?:udaseen|udasin|indifferen\w*|apathetic|apathy)\b/iu],
+    ['timidity', /संकोची|झिझक|\b(?:sankochi|jhijhak|timid\w*|shy|shyness)\b/iu],
+    ['hurry', /हमेशा\s*जल्दी\s*में|\b(?:hamesha jaldi mein|always in a hurry)\b/iu],
+    ['obstinate', /ज़िद्दी|जिद्दी|\b(?:ziddi|jiddi|obstinate|stubborn)\b/iu],
+    ['quarrelsome', /झगड़ालू|झगडालू|\b(?:jhagdalu|jhagdaalu|quarrelsome)\b/iu]
+  ];
   const chapterVocabulary = [
-    ['Mind', 'anxiety', /घबराहट|बेचैनी|\b(?:ghabrahat|bechaini|anxious|anxiety)\b/iu],
     ['Vertigo', 'vertigo', /चक्कर|\b(?:chakkar|dizzy|dizziness|vertigo)\b/iu],
     ['Eye', 'pain', /आँख(?:ों)?\s*(?:में\s*)?दर्द|आंख(?:ों)?\s*(?:में\s*)?दर्द|\b(?:eye pain|aankh (?:mein |me )?dard)\b/iu],
     ['Vision', 'dim', /धुंधला\s*(?:दिख|देख)|धुँधला\s*(?:दिख|देख)|\b(?:blurred vision|blurry vision|dhundhla dikh)\b/iu],
@@ -97,6 +121,12 @@
     const words = (normalize(text).match(/[a-z]+/g) || []).filter(word => !spokenFillers.has(word));
     return words.length > 0 && words.length < 7 ? [...new Set(words)].join(' ') : '';
   }
+  const mindQualifiers = [
+    ['dark', /अ[ंँ]धेर[ेा]([\s,]|$)|\b(?:andher[ae]|dark(?:ness)?)\b/iu],
+    ['alone', /अकेल[ेी]([\s,]|$)|\b(?:akel[ei]|alone)\b/iu],
+    ['crowd', /भीड़|भीड|\b(?:bheed|bhid|crowd\w*)\b/iu],
+    ['night', /रात|\b(?:raat|night)\b/iu]
+  ];
   const chapterHits = text => chapterVocabulary.filter(([, , pattern]) => pattern.test(text));
   const extremityLocations = [
     [/घुटन[ाेों]|\b(?:ghutn[ae]|ghutan[ae]|knees?)\b/iu, 'knee'],
@@ -138,6 +168,15 @@
   const hasHead = /स[िे]र|\b(?:head|sir|seer|sar)\b/iu;
   const findTerms = (rules, text) => rules.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
   const negation = /(?:नहीं|नही|बिना)|\b(?:no|not|never|without|nahi|nahin|nhi)\b/iu;
+  const uncertain = /\?|शायद|संभवतः|\b(?:maybe|possibly|whether|perhaps|shayad)\b/iu;
+  const mindDifficultyPhrases = new Set(['concentration difficult', 'forgetful', 'confidence want self', 'company aversion', 'impatience']);
+  function unresolvedNegation(text) {
+    // In a phrase like “ध्यान नहीं लगता”, the negative is part of the reported difficulty.
+    if (!negation.test(text)) return false;
+    const afterKnownDifficulties = mindVocabulary.reduce((rest, [term, pattern]) =>
+      mindDifficultyPhrases.has(term) ? rest.replace(pattern, ' ') : rest, text);
+    return negation.test(afterKnownDifficulties);
+  }
   const clauseBoundary = /\s*(?:[,，]|(?<![\p{L}\p{M}])(?:and|aur|और|तथा|or(?=\s+[^,]+\bbhi\b))(?![\p{L}\p{M}]))\s*/iu;
   const symptomTerms = new Set(['head pain', 'cough', 'nausea', 'vomiting', 'diarrh', 'constipation', 'vertigo', 'thirst', 'fever']);
   function detectedTerms(text) {
@@ -145,7 +184,8 @@
   }
 
   function hasSymptom(text) {
-    if (chapterHits(text).length || detectedTerms(text).some(([, term]) => symptomTerms.has(term))) return true;
+    if (mindVocabulary.some(([, pattern]) => pattern.test(text)) ||
+        chapterHits(text).length || detectedTerms(text).some(([, term]) => symptomTerms.has(term))) return true;
     return findTerms(regionalSymptoms, text).length > 0 &&
       (hasHead.test(text) || findTerms(headLocations, text).length > 0 ||
         findTerms(extremityLocations, text).length > 0);
@@ -156,7 +196,7 @@
     for (const sentence of text.match(/[^.!?।;\n]+[?]?/gu)?.map(part => part.trim()).filter(Boolean) || []) {
       // A qualifier such as “and pressure” belongs to the preceding symptom.
       // Keep negated lists together so an uncertain negation cannot turn into an affirmed symptom.
-      if (negation.test(sentence) || sentence.endsWith('?')) {
+      if (unresolvedNegation(sentence) || uncertain.test(sentence)) {
         excerpts.push(sentence);
         continue;
       }
@@ -175,7 +215,7 @@
   }
 
   function rubricSearchContext(text) {
-    if (negation.test(text) || /\?|\b(?:maybe|possibly|whether|perhaps)\b/iu.test(text)) return {terms: '', chapter: ''};
+    if (unresolvedNegation(text) || uncertain.test(text)) return {terms: '', chapter: ''};
     const matches = detectedTerms(text);
     const location = findTerms(extremityLocations, text)[0];
     const regional = findTerms(regionalSymptoms, text);
@@ -185,7 +225,18 @@
     const cough = matches.some(([, , chapter]) => chapter === 'Cough');
     const limbs = Boolean(location && regional.length);
     const linked = /(?:ख[ााँ]+सी|खाँसने|खांसने)\s*(?:के समय|के दौरान|पर|से)|\b(?:khansi|khasi|cough)\s+(?:ke samay|ke dauran|par|se)\b|\b(?:when|while|on|during|with)\s+coughing\b|\b(?:when|while)\s+(?:i\s+)?cough\b/iu.test(text);
+    const mind = mindVocabulary.filter(([, pattern]) => pattern.test(text));
+    if (mind.length > 1) return {terms: '', chapter: ''};
     const regionalHits = chapterHits(text).filter(([chapter]) => chapter !== 'Generalities' || !limbs);
+    if (mind.length === 1) {
+      if (regionalHits.length || head || cough || limbs) return {terms: '', chapter: ''};
+      const [[query]] = mind;
+      const qualifier = ['fear', 'anxiety'].includes(query)
+        ? mindQualifiers.find(([, pattern]) => pattern.test(text))?.[0] : undefined;
+      return qualifier
+        ? {terms: query + ' ' + qualifier, chapter: 'Mind', broaderTerms: query}
+        : {terms: query, chapter: 'Mind'};
+    }
     const otherChapters = new Set(regionalHits.map(([chapter]) => chapter));
     if (otherChapters.size > 1 || (otherChapters.size > 0 && (head || cough || limbs))) return {terms: '', chapter: ''};
     // Ambiguous mentions need review before they become a combined search.
@@ -389,6 +440,12 @@
   }
 
   const sourceNames = {Kent: 'J. T. Kent · full account index', Boericke: 'O. E. Boericke · selected indexed rubrics'};
+  const fullKentChapters = new Set(['Mind', 'Cough', 'Extremities']);
+  function kentIndexHint(chapter, sources) {
+    return sources?.includes('Kent') === false
+      ? 'Select Kent in Repertory sources on the Overview to search ' + chapter + '.'
+      : 'Import the full Private Kent index on this browser to search ' + chapter + '.';
+  }
   let repertorySources = ['Kent', 'Boericke'];
   function sourcePreferences() {
     const box = node('section');
@@ -655,7 +712,7 @@
           const body = table.createTBody();
           for (const [i, {excerpt, terms, chapter}] of excerpts.entries()) {
             const row = body.insertRow();
-            for (const value of [excerpt, terms || 'Review needed']) row.insertCell().textContent = value;
+            for (const value of [excerpt, terms || 'English terms need review']) row.insertCell().textContent = value;
             const candidates = node('ul');
             const {matches: rubrics, total, broader, fullKent} = matches[i];
             if (broader) candidates.append(node('li', 'Broader source rubrics. Check the missing qualifier.'));
@@ -693,12 +750,12 @@
             }
             if (!rubrics.length) {
               const note = !terms ? 'Review the wording or use the chapter browser to find a rubric.'
-                : !fullKent && ['Cough', 'Extremities'].includes(chapter)
-                  ? 'Import the full Private Kent index on this browser to search ' + chapter + '.'
+                : !fullKent && fullKentChapters.has(chapter)
+                  ? kentIndexHint(chapter, sources)
                   : 'No matching source rubric. Review the excerpt or revise the search terms.';
               candidates.append(node('li', note));
             }
-            if (total > rubrics.length) candidates.append(node('li', total + ' matches in rubric review.'));
+              if (total > rubrics.length) candidates.append(node('li', 'Showing ' + rubrics.length + ' of ' + total + ' matches.'));
             row.insertCell().append(candidates);
           }
           liveChart.append(table);
@@ -1779,8 +1836,8 @@
           results.append(item);
         }
         if (broader) results.prepend(node('li', 'Broader source rubrics. Check the missing qualifier.'));
-        if (!total) results.append(node('li', !fullKent && ['Cough', 'Extremities'].includes(reviewChapter)
-          ? 'Import the full Private Kent index on this browser to search ' + reviewChapter + '.'
+        if (!total) results.append(node('li', !fullKent && fullKentChapters.has(reviewChapter)
+          ? kentIndexHint(reviewChapter, options.sources)
           : 'No matching rubrics in the current index.'));
         if (browsing && total) {
           results.prepend(node('li', chapter + ' · rubrics ' + (browseOffset + 1) + '–' +

@@ -190,6 +190,31 @@ test('transcript search separates additional Kent chapters and keeps unclear exc
   }
 });
 
+test('Hindi and Hinglish Mind excerpts use English Kent headings independently', () => {
+  const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const contexts = text => transcriptExcerpts(text).map(rubricSearchContext);
+  const hindi = 'अंधेरे से डर लगता है, जल्दी गुस्सा आता है और ध्यान नहीं लगता। उदासी रहती है और रोना आता है।';
+  assert.deepEqual(contexts(hindi), [
+    {terms:'fear dark', chapter:'Mind', broaderTerms:'fear'},
+    {terms:'anger', chapter:'Mind'},
+    {terms:'concentration difficult', chapter:'Mind'},
+    {terms:'sadness', chapter:'Mind'},
+    {terms:'weeping', chapter:'Mind'}
+  ]);
+  assert.deepEqual(contexts('raat ko ghabrahat hoti hai aur bechaini rehti hai aur sar mein dard hai'), [
+    {terms:'anxiety night', chapter:'Mind', broaderTerms:'anxiety'},
+    {terms:'restlessness', chapter:'Mind'},
+    {terms:'head pain', chapter:'Head'}
+  ]);
+  assert.deepEqual(contexts('याद नहीं रहता और उदासीन रहता हूँ।'), [
+    {terms:'forgetful', chapter:'Mind'}, {terms:'indifference', chapter:'Mind'}
+  ]);
+  for (const text of ['डर नहीं लगता', 'शायद गुस्सा आता है', 'Do you feel anxious?', 'गुस्सा डर',
+    'ध्यान नहीं लगता और खाँसी नहीं है']) {
+    assert.deepEqual(contexts(text), [{terms:'',chapter:''}]);
+  }
+});
+
 test('historical grade sums stay within an edition and exclude missing or conflicting grades', () => {
   const {historicalGradeTotals} = require('../public/assets/smart-clinic.js');
   const kent = (id, medicines) => ({id, source: 'Kent', edition: 'Kent scan', medicines});

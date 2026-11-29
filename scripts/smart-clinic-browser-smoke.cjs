@@ -503,10 +503,22 @@ const srv = http.createServer(async (req,res) => {
         await mobile.locator('#nav').getByRole('button',{name:'Patient records',exact:true}).click();
         await mobile.getByRole('button',{name:'Open profile',exact:true}).click();
         await mobile.getByRole('button',{name:'Consultation document'}).click();
-        await mobile.getByLabel('Editable transcript preview').fill('मुझे छींक आती है और कमर में दर्द है। शायद कोई और बात है।');
+        await mobile.getByLabel('Editable transcript preview').fill(
+          'मुझे छींक आती है और कमर में दर्द है। अंधेरे से डर लगता है और ध्यान नहीं लगता। jaldi gussa aata hai. शायद मुझे घबराहट होती है।'
+        );
         const suggestions = mobile.getByLabel('Live historical study chart');
         await suggestions.getByRole('button',{name:/^Nose →/}).first().waitFor();
         await suggestions.getByRole('button',{name:/^Back →.*Lumbar/}).first().waitFor();
+        const fear = suggestions.getByRole('row').filter({hasText:'अंधेरे से डर लगता है'});
+        await fear.getByText('fear dark',{exact:true}).waitFor();
+        await fear.getByRole('button',{name:/^Mind → FEAR.*→ dark/i}).first().click();
+        assert.equal(await mobile.getByLabel('English rubric search terms').inputValue(),'fear dark');
+        const focus = suggestions.getByRole('row').filter({hasText:'ध्यान नहीं लगता'});
+        await focus.getByRole('button',{name:/^Mind → CONCENTRATION.*→ difficult/i}).first().waitFor();
+        await suggestions.getByRole('row').filter({hasText:'jaldi gussa aata hai'})
+          .getByRole('button',{name:/^Mind → ANGER/i}).first().waitFor();
+        assert.equal(await suggestions.getByRole('row').filter({hasText:'शायद मुझे घबराहट होती है'})
+          .getByRole('button',{name:/^Use rubric:/}).count(),0);
         await mobile.getByRole('button',{name:'Review symptoms and find rubrics'}).click();
         await mobile.getByLabel('Kent chapter').waitFor();
         await mobile.reload();
