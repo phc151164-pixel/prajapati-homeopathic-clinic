@@ -100,6 +100,12 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
 
     const audio = {consent:true, audio:'YWJj', mime:'audio/wav', language:'unknown', mode:'translate'};
     const transcription = {section:'transcription'};
+    const status = {section:'saaras-status'};
+    assert.equal((await handler(event('GET',status,undefined,{cookie:''}))).statusCode,401);
+    assert.deepEqual(JSON.parse((await handler(event('GET',status))).body),{configured:true});
+    delete process.env.PHC_SARVAM_API_KEY;
+    assert.deepEqual(JSON.parse((await handler(event('GET',status))).body),{configured:false});
+    process.env.PHC_SARVAM_API_KEY = settings.PHC_SARVAM_API_KEY;
     assert.equal((await handler(event('POST',transcription,{...audio,mode:'invalid'}))).statusCode,400);
     assert.equal((await handler(event('POST',transcription,{...audio,consent:false}))).statusCode,400);
     assert.equal(requests.filter(request => request.url.hostname === 'api.sarvam.ai').length,0);

@@ -37,6 +37,9 @@ exports.handler = async event => {
       return json(200, {data: Buffer.from(part.content.slice(2), 'hex').toString('base64')});
     }
     if (event.httpMethod === 'GET') {
+      if (q.section === 'saaras-status') {
+        return json(200, {configured: Boolean(process.env.PHC_SARVAM_API_KEY?.trim())});
+      }
       if (q.section === 'medicines') {
         const rows = await supa('phc_medicine_library?doctor_id=eq.' + user.id + '&select=medicines');
         return json(200, {medicines: rows[0]?.medicines || []});
@@ -66,7 +69,7 @@ exports.handler = async event => {
           typeof body.audio !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.audio)) {
         return json(400, {error: 'Confirm cloud transcription consent and supply a test recording with valid Saaras settings.'});
       }
-      const key = process.env.PHC_SARVAM_API_KEY;
+      const key = process.env.PHC_SARVAM_API_KEY?.trim();
       if (!key) return json(503, {error: 'Saaras v4 needs a server API key before it can transcribe.'});
       const form = new FormData();
       form.append('file', new Blob([Buffer.from(body.audio, 'base64')], {type: body.mime}), 'recording.' + formats[body.mime]);
@@ -86,6 +89,7 @@ exports.handler = async event => {
       if (!response.ok) {
         const messages = {
           400: 'Saaras rejected the audio or its transcription settings.',
+          422: 'Saaras rejected the audio or its transcription settings.',
           401: 'Saaras rejected the server API key.',
           403: 'The server API key does not have access to Saaras.',
           429: result?.error?.code === 'insufficient_quota_error' ? 'The Sarvam account has insufficient credits.'

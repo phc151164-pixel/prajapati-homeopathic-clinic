@@ -25,6 +25,7 @@ const newVisitId = '44444444-4444-4444-8444-444444444444';
 let newPatient, newVisit;
 const csp = fs.readFileSync(path.join(root, 'netlify.toml'), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)[1];
 let progress, document, signedIn = true, saarasRequests = 0;
+let saarasConfigured = false;
 const srv = http.createServer(async (req,res) => {
   const url = new URL(req.url,'http://localhost');
   const section = url.searchParams.get('section');
@@ -78,9 +79,15 @@ const srv = http.createServer(async (req,res) => {
       return json({data: accountBlob.subarray(start, start + partSize).toString('base64')});
     }
     if (section === 'library') return json({catalog,repertory,boericke,keynotes,progress:progress?[progress]:[]});
+    if (section === 'saaras-status') return json({configured:saarasConfigured});
     if (section === 'transcription') {
       saarasRequests++;
       assert.equal(body.consent, true);
+      if (saarasRequests === 4) {
+        assert.match(body.mime, /^audio\/(webm|mp4|ogg)$/);
+        assert.ok(Buffer.from(body.audio,'base64').length > 20);
+        return json({text:'Native audio test'});
+      }
       assert.equal(body.mime, 'audio/wav');
       assert.equal(body.language, 'unknown');
       assert.equal(body.mode, 'translate');
@@ -453,6 +460,10 @@ const srv = http.createServer(async (req,res) => {
     const cancelSaaras = page.getByRole('button', {name: 'Cancel Saaras transcription', exact:true});
     await page.getByText(/Synthetic test audio only.*Sarvam/).waitFor();
     await saarasStart.click();
+    await page.getByText('Saaras v4 is missing its server API key on this preview.',{exact:true}).waitFor();
+    assert.equal(saarasRequests,0);
+    saarasConfigured = true;
+    await saarasStart.click();
     await page.getByText(/Maximum 40 minutes per recording/).waitFor();
     await cancelSaaras.click();
     await page.getByText('Saaras transcription cancelled.',{exact:true}).waitFor();
@@ -476,6 +487,7 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Stop recording'}).click();
     await page.getByText('Part 2 of 2: Saaras took too long to respond. Earlier text is still in the transcript.').waitFor();
     assert.equal(await transcript.inputValue(), 'Existing draft\nFirst part');
+    assert.ok(await cancelSaaras.isVisible());
     await page.getByRole('button',{name:'Retry Saaras transcription',exact:true}).click();
     await page.getByText('Saaras transcript ready for review.').waitFor();
     await cancelSaaras.waitFor({state:'hidden'});
@@ -485,6 +497,20 @@ const srv = http.createServer(async (req,res) => {
     const playbackUrl = await playback.getAttribute('src');
     await page.getByRole('button', {name: 'Start recording'}).click();
     assert.equal(await playback.getAttribute('src'), playbackUrl);
+    await page.getByRole('button',{name:'Delete recording',exact:true}).click();
+    await page.evaluate(() => {
+      const decode = AudioContext.prototype.decodeAudioData;
+      AudioContext.prototype.decodeAudioData = () => Promise.reject(new Error('Synthetic decoding failure'));
+      window.addEventListener('phc:restore-decode', () => { AudioContext.prototype.decodeAudioData = decode; }, {once:true});
+    });
+    await saarasStart.click();
+    await page.getByText(/Recording for Saaras v4/).waitFor();
+    await page.waitForTimeout(1200);
+    await page.getByRole('button',{name:'Stop recording',exact:true}).click();
+    await page.getByText('Saaras transcript ready for review.',{exact:true}).waitFor();
+    assert.equal(saarasRequests,4);
+    assert.match(await transcript.inputValue(), /Native audio test$/);
+    await page.evaluate(() => window.dispatchEvent(new Event('phc:restore-decode')));
     await page.getByLabel('Editable transcript preview').fill('Chief complaint sar dard hai aur khansi bhi hai aur ghutne mein dard hai. Duration two days');
     await historyField.fill('');
     await page.getByRole('button', {name: 'Create draft from transcript'}).click();

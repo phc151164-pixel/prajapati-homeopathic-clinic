@@ -1196,7 +1196,7 @@
     pause.disabled = resume.disabled = discard.disabled = true;
     const start = action('Start recording', () => startRecording(false));
     const saaras = action('Start Saaras test recording', () => startRecording(true));
-    const saarasNote = node('p', 'Synthetic test audio only. Starting a Saaras v4 test authorizes sending this clip to Sarvam when you stop.');
+    const saarasNote = node('p', 'Synthetic test audio only. When you stop, PHC sends the clip to Sarvam and shows the transcript here.');
     saarasNote.id = 'phc-saaras-test-info';
     saarasNote.className = 'help';
     saaras.setAttribute('aria-describedby', saarasNote.id);
@@ -1204,6 +1204,7 @@
       voice.cancelSaaras();
       cancelSaaras.hidden = true;
     });
+    voice.setSaarasPending = pending => { cancelSaaras.hidden = !pending; };
     cancelSaaras.hidden = true;
     function lockStart(locked) {
       start.disabled = saaras.disabled = locked;
@@ -1221,12 +1222,22 @@
       release();
       const token = generation;
       lockStart(true);
-      cancelSaaras.hidden = !useSaaras;
       try {
+        if (useSaaras) {
+          status.textContent = 'Checking Saaras setup…';
+          const connection = await ui.api(endpoint + '?section=saaras-status').catch(error => ({error: error.message}));
+          if (token !== generation) return;
+          if (!connection.configured) {
+            lockStart(false);
+            status.textContent = connection.error || 'Saaras v4 is missing its server API key on this preview.';
+            return;
+          }
+        }
         if (!await voice.prepare({useSaaras}) || token !== generation) {
           if (token === generation) lockStart(false);
           return;
         }
+        voice.setSaarasPending(useSaaras);
         const captured = await navigator.mediaDevices.getUserMedia({audio: true});
         if (token !== generation) {
           captured.getTracks().forEach(track => track.stop());
@@ -1253,9 +1264,7 @@
           }
           const recording = new Blob(chunks, {type: recorder.mimeType});
           url = URL.createObjectURL(recording);
-          void voice.transcribeRecording(recording).finally(() => {
-            if (token === generation) cancelSaaras.hidden = true;
-          });
+          void voice.transcribeRecording(recording, {durationMs: capturedMs});
           if (voice.usedLiveRecognition) preview.dispatchEvent(new Event('phc:transcript-ready'));
           audio.src = url;
           audio.hidden = false;
@@ -1275,7 +1284,8 @@
         startedAt = performance.now();
         clock = setInterval(updateDuration, 1000);
         timer = setTimeout(() => stop.click(), voice.limit);
-        status.textContent = 'Recording on this device. Maximum ' + (voice.limit / 60000) + ' minutes per recording.';
+        status.textContent = (useSaaras ? 'Recording for Saaras v4. Stop recording to send it. ' : 'Recording on this device. ') +
+          'Maximum ' + (voice.limit / 60000) + ' minutes per recording.';
       } catch {
         if (token !== generation) return;
         release();
@@ -1297,8 +1307,10 @@
     const controls = node('div');
     controls.className = 'actions';
     controls.append(start, pause, resume, stop, discard);
-    box.append(node('p', 'Local audio is discarded when you close the form.'), controls, duration, status, audio,
-      saarasNote, saaras, cancelSaaras, voice.box);
+    const cloud = node('section');
+    cloud.setAttribute('aria-label', 'Saaras v4');
+    cloud.append(node('h4', 'Saaras v4 · Cloud transcription'), saarasNote, voice.saarasControls, saaras, cancelSaaras);
+    box.append(cloud, node('p', 'Playback is available in this form until you close it.'), controls, duration, status, audio, voice.box);
     return box;
   }
 
@@ -1462,42 +1474,39 @@
         status.textContent = 'This browser could not transcribe the recording track.';
       }
     }
-    async function transcribeRecording(recording, {uploaded = false} = {}) {
+    async function transcribeRecording(recording, {uploaded = false, durationMs = 0} = {}) {
       if (useSarvam) {
         const token = generation;
         const settings = saarasSettings;
-        status.textContent = 'Transcribing test clip with Saaras v4…';
+        status.textContent = 'Preparing audio for Saaras v4…';
         try {
-          const context = new AudioContext();
-          let decoded;
-          try {
-            decoded = await context.decodeAudioData(await recording.arrayBuffer());
-          } finally {
-            await context.close();
-          }
-          const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * speechSampleRate), speechSampleRate);
-          const source = offline.createBufferSource();
-          source.buffer = decoded;
-          source.connect(offline.destination);
-          source.start();
-          const samples = (await offline.startRendering()).getChannelData(0);
+          const bytes = await recording.arrayBuffer();
+          const samples = await saarasSamples(bytes).catch(() => null);
           if (token !== generation) return;
+          const mime = recording.type.split(';')[0];
+          const nativeClip = !samples && durationMs > 0 && durationMs <= 25000 && bytes.byteLength <= 1200000 &&
+            ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav'].includes(mime);
+          if (!samples && !nativeClip) {
+            status.textContent = 'This browser could not prepare the recording. Try a Saaras test clip under 25 seconds.';
+            return;
+          }
           const ends = [];
-          for (let offset = 0; offset < samples.length;) {
+          for (let offset = 0; samples && offset < samples.length;) {
             offset = saarasChunkEnd(samples, offset);
             ends.push(offset);
           }
+          const count = nativeClip ? 1 : ends.length;
           let receivedText = false, index = 0;
           retryPart = async () => {
             if (token !== generation) return;
             retry.hidden = true;
             try {
-              for (; index < ends.length; index++) {
+              for (; index < count; index++) {
                 if (token !== generation) return;
-                status.textContent = 'Saaras is transcribing part ' + (index + 1) + ' of ' + ends.length + '…';
-                const part = samples.subarray(index === 0 ? 0 : ends[index - 1], ends[index]);
+                status.textContent = 'Sending part ' + (index + 1) + ' of ' + count + ' to Sarvam for transcription…';
+                const audio = nativeClip ? audioBase64(bytes) : saarasWav(samples.subarray(ends[index - 1] || 0, ends[index]));
                 const {text} = await ui.api(endpoint + '?section=transcription', {
-                  consent: true, mime: 'audio/wav', audio: saarasWav(part), ...settings
+                  consent: true, mime: nativeClip ? mime : 'audio/wav', audio, ...settings
                 });
                 if (token !== generation) return;
                 if (text.trim()) {
@@ -1507,12 +1516,13 @@
                 }
               }
               retryPart = undefined;
+              controls.setSaarasPending(false);
               if (receivedText) target.dispatchEvent(new Event('phc:transcript-ready'));
               status.textContent = receivedText ? 'Saaras transcript ready for review.'
                 : 'Saaras found no speech in this recording. Play it back to check the microphone and volume.';
             } catch (error) {
               if (token !== generation) return;
-              status.textContent = 'Part ' + (index + 1) + ' of ' + ends.length + ': ' + error.message +
+              status.textContent = 'Part ' + (index + 1) + ' of ' + count + ': ' + error.message +
                 (receivedText ? ' Earlier text is still in the transcript.' : '');
               retry.hidden = false;
             }
@@ -1522,7 +1532,10 @@
           if (token === generation) status.textContent =
             'Could not decode the recording for Saaras. Check playback and try a fresh test clip.';
         } finally {
-          if (token === generation) useSarvam = false;
+          if (token === generation) {
+            useSarvam = false;
+            if (!retryPart) controls.setSaarasPending(false);
+          }
         }
         return;
       }
@@ -1587,11 +1600,8 @@
     }
     if (!uploadOnly) stopDictation = abort;
     box.append(language);
-    if (!uploadOnly) {
-      const settings = node('details');
-      settings.append(node('summary', 'Saaras test settings'), saarasLanguage, saarasOutput);
-      box.append(settings, retry);
-    }
+    const saarasControls = node('details');
+    saarasControls.append(node('summary', 'Saaras test settings'), saarasLanguage, saarasOutput);
     if (!uploadOnly && supported) {
       if (typeof Speech.install === 'function') {
         const install = action('Install English language pack', async () => {
@@ -1609,8 +1619,9 @@
     } else {
       status.textContent = 'PHC can transcribe the audio on this device after recording stops.';
     }
-    box.append(status);
-    return {box, prepare, start, stop, abort, transcribeRecording,
+    box.append(retry, status);
+    const controls = {box, saarasControls, prepare, start, stop, abort, transcribeRecording,
+      setSaarasPending() {},
       setStatus(text) { status.textContent = text; },
       abortLocal() {
         if (!localApproved) return;
@@ -1629,6 +1640,23 @@
         fallbackLanguage = localLanguages[select.value];
       },
       get usedLiveRecognition() { return localApproved && !fallbackLanguage; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
+    return controls;
+  }
+
+  async function saarasSamples(bytes) {
+    const context = new AudioContext();
+    let decoded;
+    try {
+      decoded = await context.decodeAudioData(bytes.slice(0));
+    } finally {
+      await context.close().catch(() => {});
+    }
+    const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * speechSampleRate), speechSampleRate);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start();
+    return (await offline.startRendering()).getChannelData(0);
   }
 
   function saarasWav(part) {
@@ -1642,6 +1670,10 @@
     }
     for (const [position, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(position, value, true);
     part.forEach((value, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, value)) * 32767, true));
+    return audioBase64(buffer);
+  }
+
+  function audioBase64(buffer) {
     const bytes = new Uint8Array(buffer);
     const blocks = [];
     for (let i = 0; i < bytes.length; i += 8192) blocks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
