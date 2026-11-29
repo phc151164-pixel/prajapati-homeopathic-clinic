@@ -508,17 +508,6 @@
     return details;
   }
 
-  function consentCheckbox(name, text, checked = false) {
-    const label = node('label', text);
-    const input = node('input');
-    input.type = 'checkbox';
-    input.name = name;
-    input.value = 'yes';
-    input.checked = checked;
-    label.prepend(input);
-    return label;
-  }
-
   function microphoneSetup() {
     const panel = node('div');
     panel.className = 'phc-microphone-setup';
@@ -882,6 +871,7 @@
       capturedMs = 0;
       updateDuration();
       pause.disabled = resume.disabled = discard.disabled = stop.disabled = true;
+      cancelSaaras.hidden = true;
     }
     disposeRecording = release;
     const stop = action('Stop recording', () => {
@@ -911,11 +901,24 @@
     });
     const discard = action('Delete recording', () => {
       release();
-      voice.clearExternalConsent();
       status.textContent = 'Recording deleted.';
     });
     pause.disabled = resume.disabled = discard.disabled = true;
-    const start = action('Start recording', async () => {
+    const start = action('Start recording', () => startRecording(false));
+    const saaras = action('Start Saaras test recording', () => startRecording(true));
+    const saarasNote = node('p', 'Synthetic test audio only. Starting a Saaras v4 test authorizes sending this clip to Sarvam when you stop.');
+    saarasNote.id = 'phc-saaras-test-info';
+    saarasNote.className = 'help';
+    saaras.setAttribute('aria-describedby', saarasNote.id);
+    const cancelSaaras = action('Cancel Saaras transcription', () => {
+      voice.cancelSaaras();
+      cancelSaaras.hidden = true;
+    });
+    cancelSaaras.hidden = true;
+    function lockStart(locked) {
+      start.disabled = saaras.disabled = locked;
+    }
+    async function startRecording(useSaaras) {
       if (!consent.allowsRecording()) {
         status.textContent = 'Choose a patient consent option that includes recording.';
         consent.box.querySelector('input').focus();
@@ -927,10 +930,11 @@
       }
       release();
       const token = generation;
-      start.disabled = true;
+      lockStart(true);
+      cancelSaaras.hidden = !useSaaras;
       try {
-        if (!await voice.prepare() || token !== generation) {
-          if (token === generation) start.disabled = false;
+        if (!await voice.prepare({useSaaras}) || token !== generation) {
+          if (token === generation) lockStart(false);
           return;
         }
         const captured = await navigator.mediaDevices.getUserMedia({audio: true});
@@ -949,16 +953,19 @@
           voice.stop();
           clearTimeout(timer);
           captured.getTracks().forEach(track => track.stop());
-          start.disabled = false;
+          lockStart(false);
           stop.disabled = pause.disabled = resume.disabled = true;
           freezeDuration();
           if (!chunks.length) {
+            cancelSaaras.hidden = true;
             status.textContent = 'No audio was captured.';
             return;
           }
           const recording = new Blob(chunks, {type: recorder.mimeType});
           url = URL.createObjectURL(recording);
-          void voice.transcribeRecording(recording);
+          void voice.transcribeRecording(recording).finally(() => {
+            if (token === generation) cancelSaaras.hidden = true;
+          });
           if (voice.usedLiveRecognition) preview.dispatchEvent(new Event('phc:transcript-ready'));
           audio.src = url;
           audio.hidden = false;
@@ -968,7 +975,7 @@
         recorder.onerror = () => {
           if (token !== generation) return;
           release();
-          start.disabled = false;
+          lockStart(false);
           stop.disabled = true;
           status.textContent = 'Recording stopped because the microphone became unavailable.';
         };
@@ -982,10 +989,10 @@
       } catch {
         if (token !== generation) return;
         release();
-        start.disabled = false;
+        lockStart(false);
         status.textContent = 'Could not start recording. Check browser microphone permission.';
       }
-    });
+    }
     consent.box.addEventListener('change', () => {
       if (consent.allowsRecording()) {
         if (!consent.allowsTranscription()) voice.abortLocal();
@@ -993,12 +1000,15 @@
       }
       const hadAudio = start.disabled || Boolean(url);
       release();
-      voice.clearExternalConsent();
-      start.disabled = false;
+      lockStart(false);
       stop.disabled = true;
       if (hadAudio) status.textContent = 'Recording cleared.';
     });
-    box.append(node('p', 'Local audio is discarded when you close the form.'), start, pause, resume, stop, discard, duration, status, audio, voice.box);
+    const controls = node('div');
+    controls.className = 'actions';
+    controls.append(start, pause, resume, stop, discard);
+    box.append(node('p', 'Local audio is discarded when you close the form.'), controls, duration, status, audio,
+      saarasNote, saaras, cancelSaaras, voice.box);
     return box;
   }
 
@@ -1051,8 +1061,6 @@
     const supported = typeof Speech?.available === 'function' && 'processLocally' in Speech.prototype;
     const language = ui.field('voiceLanguage', uploadOnly ? 'Uploaded audio language' : 'On-device transcription language', 'select', 'hi-IN',
       [['hi-IN', 'Hindi'], ['en-IN', 'English (India)']]);
-    const sarvamConsent = consentCheckbox('sarvamConsent', 'Use Saaras v4 for this synthetic test clip. Audio will be sent to Sarvam.');
-    const sarvam = sarvamConsent.querySelector('input');
     let useSarvam = false, localApproved = false;
     const select = language.querySelector('select');
     let recognition, worker, fallbackLanguage, finishWorker, generation = 0;
@@ -1069,16 +1077,10 @@
       recognition?.abort();
       recognition = null;
     };
-    sarvam.addEventListener('change', () => {
-      if (!sarvam.checked && useSarvam) {
-        useSarvam = false;
-        abort();
-      }
-    });
-    async function prepare(installOnly = false) {
+    async function prepare({installOnly = false, useSaaras = false} = {}) {
       if (!installOnly) {
         fallbackLanguage = undefined;
-        useSarvam = sarvam.checked;
+        useSarvam = useSaaras;
         localApproved = !useSarvam && allowsTranscription();
         if (useSarvam) return true;
       }
@@ -1158,7 +1160,6 @@
     }
     async function transcribeRecording(recording, {uploaded = false} = {}) {
       if (useSarvam) {
-        if (!sarvam.checked) return;
         const token = generation;
         status.textContent = 'Transcribing test clip with Saaras v4…';
         try {
@@ -1178,7 +1179,7 @@
           let receivedText = false;
           const chunkSize = 25 * 16000;
           for (let offset = 0; offset < samples.length; offset += chunkSize) {
-            if (token !== generation || !sarvam.checked) return;
+            if (token !== generation) return;
             status.textContent = 'Saaras is transcribing part ' + (offset / chunkSize + 1) +
               ' of ' + Math.ceil(samples.length / chunkSize) + '…';
             const part = samples.subarray(offset, offset + chunkSize);
@@ -1198,7 +1199,7 @@
             const {text} = await ui.api(endpoint + '?section=transcription', {
               consent: true, mime: 'audio/wav', audio: btoa(blocks.join(''))
             });
-            if (token !== generation || !sarvam.checked) return;
+            if (token !== generation) return;
             if (text.trim()) {
               receivedText = true;
               target.value = [target.value.trimEnd(), text.trim()].filter(Boolean).join('\n');
@@ -1213,7 +1214,7 @@
             target.dispatchEvent(new Event('input'));
           }
         } finally {
-          if (token === generation) sarvam.checked = false;
+          if (token === generation) useSarvam = false;
         }
         return;
       }
@@ -1275,13 +1276,12 @@
     }
     if (!uploadOnly) stopDictation = abort;
     box.append(language);
-    if (!uploadOnly) box.append(sarvamConsent);
     if (!uploadOnly && supported) {
       if (typeof Speech.install === 'function') {
         const install = action('Install selected language pack', async () => {
           install.disabled = true;
           try {
-            await prepare(true);
+            await prepare({installOnly: true});
           } finally {
             install.disabled = false;
           }
@@ -1300,7 +1300,11 @@
         abort();
         status.textContent = 'On-device transcription stopped for this recording.';
       },
-      clearExternalConsent() { sarvam.checked = false; },
+      cancelSaaras() {
+        useSarvam = false;
+        abort();
+        status.textContent = 'Saaras transcription cancelled.';
+      },
       prepareUpload() {
         abort();
         localApproved = true;

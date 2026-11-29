@@ -24,7 +24,7 @@ const newPatientId = '33333333-3333-4333-8333-333333333333';
 const newVisitId = '44444444-4444-4444-8444-444444444444';
 let newPatient, newVisit;
 const csp = fs.readFileSync(path.join(root, 'netlify.toml'), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)[1];
-let progress, document, signedIn = true;
+let progress, document, signedIn = true, saarasRequests = 0;
 const srv = http.createServer(async (req,res) => {
   const url = new URL(req.url,'http://localhost');
   const section = url.searchParams.get('section');
@@ -79,6 +79,7 @@ const srv = http.createServer(async (req,res) => {
     }
     if (section === 'library') return json({catalog,repertory,boericke,keynotes,progress:progress?[progress]:[]});
     if (section === 'transcription') {
+      saarasRequests++;
       assert.equal(body.consent, true);
       assert.equal(body.mime, 'audio/wav');
       const wav = Buffer.from(body.audio, 'base64');
@@ -415,18 +416,31 @@ const srv = http.createServer(async (req,res) => {
       assert.equal(await page.getByLabel('English rubric search terms').inputValue(), 'head pain cough pressing');
     }
     await page.getByRole('button', {name: 'Delete recording'}).click();
-    await page.getByLabel(/Use Saaras v4 for this synthetic test clip/).check();
+    assert.equal(saarasRequests,0);
+    const saarasStart = page.getByRole('button', {name: 'Start Saaras test recording', exact:true});
+    const cancelSaaras = page.getByRole('button', {name: 'Cancel Saaras transcription', exact:true});
+    await page.getByText(/Synthetic test audio only.*Sarvam/).waitFor();
+    await saarasStart.click();
+    await page.getByText(/Maximum 40 minutes per recording/).waitFor();
+    await cancelSaaras.click();
+    await page.getByText('Saaras transcription cancelled.',{exact:true}).waitFor();
+    await page.getByRole('button', {name: 'Stop recording'}).click();
+    await page.locator('audio[src^="blob:"]').waitFor();
+    assert.equal(saarasRequests,0);
+    await page.getByRole('button', {name: 'Delete recording'}).click();
     const transcript = page.getByLabel('Editable transcript preview');
     await transcript.fill('Existing draft');
-    await page.getByRole('button', {name: 'Start recording'}).click();
+    await saarasStart.click();
     await page.getByText(/Maximum 40 minutes per recording/).waitFor();
+    assert.equal(saarasRequests,0);
     await page.getByRole('button', {name: 'Pause recording'}).click();
     await page.getByText('Recording paused.', {exact:true}).waitFor();
     await page.getByRole('button', {name: 'Resume recording'}).click();
     await page.waitForTimeout(27000);
     await page.getByRole('button', {name: 'Stop recording'}).click();
     await page.getByText('Saaras transcript ready for review.').waitFor();
-    assert.equal(await page.getByLabel(/Use Saaras v4 for this synthetic test clip/).isChecked(),false);
+    await cancelSaaras.waitFor({state:'hidden'});
+    assert.equal(saarasRequests,2);
     assert.equal(await transcript.inputValue(), 'Existing draft\nपहला हिस्सा\nदूसरा हिस्सा');
     const playback = page.locator('audio[src^="blob:"]');
     const playbackUrl = await playback.getAttribute('src');
