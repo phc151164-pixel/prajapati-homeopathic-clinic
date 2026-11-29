@@ -59,23 +59,41 @@ exports.handler = async event => {
     if (!body || typeof body !== 'object') return json(400, {error: 'Invalid request.'});
     if (q.section === 'transcription') {
       const formats = {'audio/wav': 'wav', 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg'};
+      const {language = 'hi-IN', mode = 'codemix'} = body;
       if (body.consent !== true || !Object.hasOwn(formats, body.mime) ||
+          !['hi-IN', 'en-IN', 'unknown'].includes(language) ||
+          !['codemix', 'transcribe', 'translate'].includes(mode) ||
           typeof body.audio !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.audio)) {
-        return json(400, {error: 'Confirm cloud transcription consent and supply a test recording.'});
+        return json(400, {error: 'Confirm cloud transcription consent and supply a test recording with valid Saaras settings.'});
       }
       const key = process.env.PHC_SARVAM_API_KEY;
       if (!key) return json(503, {error: 'Saaras v4 needs a server API key before it can transcribe.'});
       const form = new FormData();
       form.append('file', new Blob([Buffer.from(body.audio, 'base64')], {type: body.mime}), 'recording.' + formats[body.mime]);
       form.append('model', 'saaras:v4');
-      form.append('language_code', 'hi-IN');
-      form.append('mode', 'codemix');
-      const response = await fetch('https://api.sarvam.ai/speech-to-text', {
-        method: 'POST', headers: {'api-subscription-key': key}, body: form, signal: AbortSignal.timeout(20000)
-      });
-      if (!response.ok) return json(502, {error: 'Saaras could not transcribe the clip. Check the provider configuration and clip length.'});
-      const result = await response.json();
-      if (typeof result.transcript !== 'string') return json(502, {error: 'Saaras returned no transcript.'});
+      form.append('language_code', language);
+      form.append('mode', mode);
+      let response;
+      try {
+        response = await fetch('https://api.sarvam.ai/speech-to-text', {
+          method: 'POST', headers: {'api-subscription-key': key}, body: form, signal: AbortSignal.timeout(20000)
+        });
+      } catch (error) {
+        return json(502, {error: error.name === 'TimeoutError' ? 'Saaras took too long to respond.'
+          : 'Could not reach Saaras.'});
+      }
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const messages = {
+          400: 'Saaras rejected the audio or its transcription settings.',
+          401: 'Saaras rejected the server API key.',
+          403: 'The server API key does not have access to Saaras.',
+          429: result?.error?.code === 'insufficient_quota_error' ? 'The Sarvam account has insufficient credits.'
+            : 'Saaras is rate limiting requests. Wait before retrying.'
+        };
+        return json(502, {error: messages[response.status] || 'Saaras could not process the clip.'});
+      }
+      if (typeof result?.transcript !== 'string') return json(502, {error: 'Saaras returned no transcript.'});
       return json(200, {text: result.transcript});
     }
     if (q.section === 'medicines') {

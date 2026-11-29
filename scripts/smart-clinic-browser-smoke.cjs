@@ -82,10 +82,13 @@ const srv = http.createServer(async (req,res) => {
       saarasRequests++;
       assert.equal(body.consent, true);
       assert.equal(body.mime, 'audio/wav');
+      assert.equal(body.language, 'unknown');
+      assert.equal(body.mode, 'translate');
       const wav = Buffer.from(body.audio, 'base64');
       assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
       assert.ok(wav.readUInt32LE(40) <= 800000);
-      return json({text: wav.readUInt32LE(40) === 800000 ? 'पहला हिस्सा' : 'दूसरा हिस्सा'});
+      if (saarasRequests === 2) return json({error:'Saaras took too long to respond.'},502);
+      return json({text: saarasRequests === 1 ? 'First part' : 'Second part'});
     }
     if (section === 'consultation') return json({
       document:url.searchParams.get('visitId')===newVisitId?null:document||null
@@ -458,6 +461,9 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Delete recording'}).click();
     const transcript = page.getByLabel('Editable transcript preview');
     await transcript.fill('Existing draft');
+    await page.getByText('Saaras test settings',{exact:true}).click();
+    await page.getByLabel('Saaras spoken language').selectOption('unknown');
+    await page.getByLabel('Saaras transcript output').selectOption('translate');
     await saarasStart.click();
     await page.getByText(/Maximum 40 minutes per recording/).waitFor();
     assert.equal(saarasRequests,0);
@@ -466,10 +472,13 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Resume recording'}).click();
     await page.waitForTimeout(27000);
     await page.getByRole('button', {name: 'Stop recording'}).click();
+    await page.getByText('Part 2 of 2: Saaras took too long to respond. Earlier text is still in the transcript.').waitFor();
+    assert.equal(await transcript.inputValue(), 'Existing draft\nFirst part');
+    await page.getByRole('button',{name:'Retry Saaras transcription',exact:true}).click();
     await page.getByText('Saaras transcript ready for review.').waitFor();
     await cancelSaaras.waitFor({state:'hidden'});
-    assert.equal(saarasRequests,2);
-    assert.equal(await transcript.inputValue(), 'Existing draft\nपहला हिस्सा\nदूसरा हिस्सा');
+    assert.equal(saarasRequests,3);
+    assert.equal(await transcript.inputValue(), 'Existing draft\nFirst part\nSecond part');
     const playback = page.locator('audio[src^="blob:"]');
     const playbackUrl = await playback.getAttribute('src');
     await page.getByRole('button', {name: 'Start recording'}).click();

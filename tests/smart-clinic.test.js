@@ -27,17 +27,26 @@ test('case sheet recognizes explicit headings and preserves unclassified wording
 
 test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes to the session', async t => {
   const settings = {PHC_SMART_CLINIC_ENABLED: 'true', PHC_ENVIRONMENT: 'staging', PHC_DASHBOARD_ENABLED: 'true', CONTEXT: 'dev',
-    PHC_SUPABASE_AUTH_KEY: 'synthetic', SUPABASE_URL: 'https://cefhdbqlzuxvnmktyxyk.supabase.co'};
+    PHC_SUPABASE_AUTH_KEY: 'synthetic', PHC_SARVAM_API_KEY: 'synthetic-saaras', SUPABASE_URL: 'https://cefhdbqlzuxvnmktyxyk.supabase.co'};
   const old = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
   Object.assign(process.env, settings);
   const requests = [];
   let active = true;
   let stale = false;
   let progress;
+  let providerStatus = 200;
   const digest = '1'.repeat(64);
   t.mock.method(globalThis, 'fetch', async (raw, options) => {
     const url = new URL(raw);
     requests.push({url, options});
+    if (url.hostname === 'api.sarvam.ai' && url.pathname === '/speech-to-text') {
+      assert.equal(options.body.get('model'), 'saaras:v4');
+      assert.equal(options.body.get('language_code'), 'unknown');
+      assert.equal(options.body.get('mode'), 'translate');
+      if (providerStatus === 0) throw new DOMException('Internal timeout detail','TimeoutError');
+      return Response.json(providerStatus === 200 ? {transcript:'Synthetic English text'} :
+        {error:{code:'insufficient_quota_error',message:'Internal provider detail'}}, {status:providerStatus});
+    }
     if (url.pathname === '/auth/v1/user') return Response.json({id: doctor});
     if (url.pathname.endsWith('/phc_admin_accounts')) return Response.json(active ? [{user_id: doctor}] : []);
     if (url.pathname.endsWith('/phc_kent_account_indexes')) {
@@ -89,6 +98,19 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     assert.equal((await handler(event('GET', {section: 'kent-index'}, undefined, {cookie: ''}))).statusCode, 401);
     assert.equal((await handler(event('POST', {section: 'kent-index'}, {}))).statusCode, 405);
 
+    const audio = {consent:true, audio:'YWJj', mime:'audio/wav', language:'unknown', mode:'translate'};
+    const transcription = {section:'transcription'};
+    assert.equal((await handler(event('POST',transcription,{...audio,mode:'invalid'}))).statusCode,400);
+    assert.equal((await handler(event('POST',transcription,{...audio,consent:false}))).statusCode,400);
+    assert.equal(requests.filter(request => request.url.hostname === 'api.sarvam.ai').length,0);
+    assert.deepEqual(JSON.parse((await handler(event('POST',transcription,audio))).body),{text:'Synthetic English text'});
+    providerStatus = 429;
+    assert.deepEqual(JSON.parse((await handler(event('POST',transcription,audio))).body),
+      {error:'The Sarvam account has insufficient credits.'});
+    providerStatus = 0;
+    assert.deepEqual(JSON.parse((await handler(event('POST',transcription,audio))).body),
+      {error:'Saaras took too long to respond.'});
+
     const consultation = {action: 'consultation', visitId: visit, version: 0, consent: false,
       reviewed: false, history: 'Synthetic only', observations: '', follow_up: '', actor: visit};
     assert.equal((await handler(event('POST', {}, consultation))).statusCode, 400);
@@ -117,6 +139,17 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
       else process.env[key] = value;
     }
   }
+});
+
+test('Saaras chunk boundaries prefer a pause and keep every sample within the request limit', () => {
+  const {saarasChunkEnd} = require('../public/assets/smart-clinic.js');
+  const samples = new Float32Array(30 * 16000).fill(.2);
+  assert.equal(saarasChunkEnd(samples,0),25 * 16000);
+  samples.fill(0,24 * 16000,24.2 * 16000);
+  const split = saarasChunkEnd(samples,0);
+  assert.ok(split > 24 * 16000 && split < 24.2 * 16000);
+  assert.equal(saarasChunkEnd(samples,split),samples.length);
+  assert.equal(saarasChunkEnd(samples.subarray(0,30),0),30);
 });
 
 test('medicine view separates source headings and preserves continuation text', () => {

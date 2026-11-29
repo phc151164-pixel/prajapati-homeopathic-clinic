@@ -352,9 +352,23 @@
     }));
   }
 
+  const speechSampleRate = 16000;
+  function saarasChunkEnd(samples, offset) {
+    const maximum = offset + 25 * speechSampleRate;
+    if (samples.length <= maximum) return samples.length;
+    const window = speechSampleRate / 10;
+    // Look for a short, quiet pause near the limit before falling back to a fixed split.
+    for (let end = maximum; end >= maximum - 15 * window; end -= window) {
+      let peak = 0;
+      for (let i = end - window; i < end; i++) peak = Math.max(peak, Math.abs(samples[i]));
+      if (peak <= .015) return end - window / 2;
+    }
+    return maximum;
+  }
+
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
-      medicineSections, historicalGradeTotals, caseRecordSections};
+      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd};
     return;
   }
 
@@ -1337,7 +1351,15 @@
     const supported = typeof Speech?.available === 'function' && 'processLocally' in Speech.prototype;
     const language = ui.field('voiceLanguage', uploadOnly ? 'Uploaded audio language' : 'On-device transcription language', 'select', 'hi-IN',
       [['hi-IN', 'Hindi'], ['en-IN', 'English (India)']]);
+    const saarasLanguage = ui.field('saarasLanguage', 'Saaras spoken language', 'select', 'hi-IN',
+      [['hi-IN', 'Hindi / Hinglish'], ['en-IN', 'English'], ['unknown', 'Auto-detect']]);
+    const saarasOutput = ui.field('saarasOutput', 'Saaras transcript output', 'select', 'codemix',
+      [['codemix', 'Hindi + English words'], ['transcribe', 'Original language'], ['translate', 'English translation']]);
+    let retryPart;
+    const retry = action('Retry Saaras transcription', () => void retryPart?.());
+    retry.hidden = true;
     let useSarvam = false, localApproved = false;
+    let saarasSettings;
     const select = language.querySelector('select');
     let recognition, worker, fallbackLanguage, finishWorker, generation = 0;
     const stop = () => {
@@ -1346,6 +1368,8 @@
     };
     const abort = () => {
       generation++;
+      retryPart = undefined;
+      retry.hidden = true;
       worker?.terminate();
       worker = null;
       finishWorker?.();
@@ -1358,7 +1382,10 @@
         fallbackLanguage = undefined;
         useSarvam = useSaaras;
         localApproved = !useSarvam && allowsTranscription();
-        if (useSarvam) return true;
+        if (useSarvam) {
+          saarasSettings = {language: saarasLanguage.querySelector('select').value, mode: saarasOutput.querySelector('select').value};
+          return true;
+        }
       }
       if (!installOnly && !localApproved) return true;
       const useFallback = () => {
@@ -1437,6 +1464,7 @@
     async function transcribeRecording(recording, {uploaded = false} = {}) {
       if (useSarvam) {
         const token = generation;
+        const settings = saarasSettings;
         status.textContent = 'Transcribing test clip with Saaras v4…';
         try {
           const context = new AudioContext();
@@ -1446,49 +1474,52 @@
           } finally {
             await context.close();
           }
-          const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+          const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * speechSampleRate), speechSampleRate);
           const source = offline.createBufferSource();
           source.buffer = decoded;
           source.connect(offline.destination);
           source.start();
           const samples = (await offline.startRendering()).getChannelData(0);
-          let receivedText = false;
-          const chunkSize = 25 * 16000;
-          for (let offset = 0; offset < samples.length; offset += chunkSize) {
-            if (token !== generation) return;
-            status.textContent = 'Saaras is transcribing part ' + (offset / chunkSize + 1) +
-              ' of ' + Math.ceil(samples.length / chunkSize) + '…';
-            const part = samples.subarray(offset, offset + chunkSize);
-            const buffer = new ArrayBuffer(44 + part.length * 2);
-            const view = new DataView(buffer);
-            for (const [position, tag] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']]) {
-              for (let i = 0; i < tag.length; i++) view.setUint8(position + i, tag.charCodeAt(i));
-            }
-            for (const [position, value] of [[4, buffer.byteLength - 8], [16, 16], [24, 16000], [28, 32000], [40, part.length * 2]]) {
-              view.setUint32(position, value, true);
-            }
-            for (const [position, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(position, value, true);
-            part.forEach((value, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, value)) * 32767, true));
-            const bytes = new Uint8Array(buffer);
-            const blocks = [];
-            for (let i = 0; i < bytes.length; i += 8192) blocks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
-            const {text} = await ui.api(endpoint + '?section=transcription', {
-              consent: true, mime: 'audio/wav', audio: btoa(blocks.join(''))
-            });
-            if (token !== generation) return;
-            if (text.trim()) {
-              receivedText = true;
-              target.value = [target.value.trimEnd(), text.trim()].filter(Boolean).join('\n');
-              target.dispatchEvent(new Event('input'));
-            }
+          if (token !== generation) return;
+          const ends = [];
+          for (let offset = 0; offset < samples.length;) {
+            offset = saarasChunkEnd(samples, offset);
+            ends.push(offset);
           }
-          if (receivedText) target.dispatchEvent(new Event('phc:transcript-ready'));
-          status.textContent = receivedText ? 'Saaras transcript ready for review.' : 'Saaras returned an empty transcript.';
-        } catch (error) {
-          if (token === generation) {
-            status.textContent = error.message + (target.value ? ' Review the text already available before saving.' : '');
-            target.dispatchEvent(new Event('input'));
-          }
+          let receivedText = false, index = 0;
+          retryPart = async () => {
+            if (token !== generation) return;
+            retry.hidden = true;
+            try {
+              for (; index < ends.length; index++) {
+                if (token !== generation) return;
+                status.textContent = 'Saaras is transcribing part ' + (index + 1) + ' of ' + ends.length + '…';
+                const part = samples.subarray(index === 0 ? 0 : ends[index - 1], ends[index]);
+                const {text} = await ui.api(endpoint + '?section=transcription', {
+                  consent: true, mime: 'audio/wav', audio: saarasWav(part), ...settings
+                });
+                if (token !== generation) return;
+                if (text.trim()) {
+                  receivedText = true;
+                  target.value = [target.value.trimEnd(), text.trim()].filter(Boolean).join('\n');
+                  target.dispatchEvent(new Event('input'));
+                }
+              }
+              retryPart = undefined;
+              if (receivedText) target.dispatchEvent(new Event('phc:transcript-ready'));
+              status.textContent = receivedText ? 'Saaras transcript ready for review.'
+                : 'Saaras found no speech in this recording. Play it back to check the microphone and volume.';
+            } catch (error) {
+              if (token !== generation) return;
+              status.textContent = 'Part ' + (index + 1) + ' of ' + ends.length + ': ' + error.message +
+                (receivedText ? ' Earlier text is still in the transcript.' : '');
+              retry.hidden = false;
+            }
+          };
+          await retryPart();
+        } catch {
+          if (token === generation) status.textContent =
+            'Could not decode the recording for Saaras. Check playback and try a fresh test clip.';
         } finally {
           if (token === generation) useSarvam = false;
         }
@@ -1552,6 +1583,11 @@
     }
     if (!uploadOnly) stopDictation = abort;
     box.append(language);
+    if (!uploadOnly) {
+      const settings = node('details');
+      settings.append(node('summary', 'Saaras test settings'), saarasLanguage, saarasOutput);
+      box.append(settings, retry);
+    }
     if (!uploadOnly && supported) {
       if (typeof Speech.install === 'function') {
         const install = action('Install selected language pack', async () => {
@@ -1587,6 +1623,23 @@
         fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english';
       },
       get usedLiveRecognition() { return localApproved && !fallbackLanguage; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
+  }
+
+  function saarasWav(part) {
+    const buffer = new ArrayBuffer(44 + part.length * 2);
+    const view = new DataView(buffer);
+    for (const [position, tag] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']]) {
+      for (let i = 0; i < tag.length; i++) view.setUint8(position + i, tag.charCodeAt(i));
+    }
+    for (const [position, value] of [[4, buffer.byteLength - 8], [16, 16], [24, speechSampleRate], [28, speechSampleRate * 2], [40, part.length * 2]]) {
+      view.setUint32(position, value, true);
+    }
+    for (const [position, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(position, value, true);
+    part.forEach((value, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, value)) * 32767, true));
+    const bytes = new Uint8Array(buffer);
+    const blocks = [];
+    for (let i = 0; i < bytes.length; i += 8192) blocks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    return btoa(blocks.join(''));
   }
 
   function kentPrivateReader() {
