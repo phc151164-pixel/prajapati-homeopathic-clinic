@@ -150,13 +150,21 @@ const srv = http.createServer(async (req,res) => {
     };
     await page.locator('#appView').waitFor();
     await page.getByRole('heading',{name:'Consultation workspace'}).waitFor();
+    const workspace = page.locator('.phc-case-workspace');
+    const today = page.locator('.phc-overview-appointments');
+    const desktopWorkspace = await workspace.boundingBox();
+    const desktopToday = await today.boundingBox();
+    assert.equal(desktopToday.y, desktopWorkspace.y);
+    assert.ok(desktopToday.x > desktopWorkspace.x);
     const primary = page.getByLabel('Primary repertory');
     const secondary = page.getByLabel('Secondary repertory');
     assert.equal(await primary.inputValue(),'Kent');
     await page.setViewportSize({width:390,height:844});
+    assert.ok((await today.boundingBox()).y > (await workspace.boundingBox()).y);
     await page.getByRole('button',{name:/Record consultation/}).click();
     await page.getByRole('button',{name:'+ Add new patient',exact:true}).click();
     await page.getByRole('heading',{name:'Register patient',exact:true}).waitFor();
+    assert.equal(await page.locator('#editor.phc-consultation-editor').count(),0);
     await page.getByLabel('Full name').fill('Synthetic new patient');
     await page.getByLabel('10-digit mobile').fill('9999900000');
     await page.locator('#editorSave').click();
@@ -165,6 +173,16 @@ const srv = http.createServer(async (req,res) => {
     await page.locator('#editorSave').click();
     await page.getByRole('heading',{name:'Consultation document',exact:true}).waitFor();
     await page.getByRole('button',{name:'Start recording',exact:true}).waitFor();
+    const editor = page.locator('#editor');
+    assert.deepEqual(await editor.boundingBox(), {x:0,y:0,width:390,height:844});
+    const panels = editor.locator('.phc-consultation-panel');
+    const audio = await panels.nth(0).boundingBox();
+    const notes = await panels.nth(1).boundingBox();
+    assert.equal(audio.x,notes.x);
+    assert.ok(notes.y > audio.y);
+    await editor.locator('#editorFields').evaluate(element => {element.scrollTop=element.scrollHeight;});
+    assert.ok((await editor.locator('#closeEditor').boundingBox()).y < 60);
+    assert.ok((await editor.locator('#editorSave').boundingBox()).y < 844);
     await page.locator('#closeEditor').click();
     await page.getByRole('heading',{name:'Synthetic new patient',exact:true}).waitFor();
     assert.equal(newPatient.id,newPatientId);
@@ -178,6 +196,13 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button',{name:/Write case notes/}).click();
     await page.getByRole('button',{name:'Open patient',exact:true}).click();
     await page.getByRole('button',{name:'Continue with this visit',exact:true}).click();
+    await page.getByRole('heading',{name:'Case notes',exact:true}).waitFor();
+    assert.deepEqual(await editor.boundingBox(), {x:0,y:0,width:1280,height:900});
+    const [caseNotes, recording, rubricReview] = await Promise.all(
+      [0,1,2].map(index => panels.nth(index).boundingBox())
+    );
+    assert.equal(caseNotes.y, rubricReview.y);
+    assert.ok(caseNotes.x < recording.x && recording.x < rubricReview.x);
     await page.getByRole('button',{name:'Search repertory',exact:true}).click();
     await page.getByLabel('Search historical rubrics').waitFor();
     await page.getByLabel('Patient-reported history').fill('Headache and cough.');

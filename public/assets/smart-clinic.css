@@ -77,6 +77,104 @@
   .phc-case-actions button { min-height:0; }
 }
 
+.phc-overview {
+  display: grid;
+  gap: clamp(.75rem, 1.5vw, 1.5rem);
+  align-items: start;
+}
+.phc-overview > .card { margin: 0; min-width: 0; }
+@media (min-width: 1160px) {
+  .phc-overview { grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); }
+  .phc-overview .phc-case-controls { grid-template-columns: minmax(0, 1fr); }
+  .phc-overview .phc-case-sources { border: 0; padding: 0; }
+  .phc-overview-appointments .toolbar, .phc-overview-appointments .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .phc-overview-appointments td, .phc-overview-appointments th {
+    padding-inline: .5rem;
+    white-space: normal;
+  }
+}
+
+#editor.phc-consultation-editor[open] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+}
+body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
+.phc-consultation-editor #editorForm {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+.phc-consultation-editor .dialog-heading,
+.phc-consultation-editor #editorFooter {
+  padding: .6rem clamp(.75rem, 2vw, 1.5rem);
+  background: #fff;
+}
+.phc-consultation-editor .dialog-heading {
+  flex-wrap: nowrap;
+  gap: .5rem;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.phc-consultation-editor .dialog-heading h2 { margin: 0; }
+.phc-consultation-editor #editorFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .5rem 1rem;
+  border-top: 1px solid var(--line);
+}
+.phc-consultation-editor #editorMessage { margin: 0; }
+.phc-consultation-editor #editorMessage:empty { display: none; }
+.phc-consultation-editor #editorFields {
+  display: grid;
+  align-content: start;
+  align-items: start;
+  gap: .75rem;
+  padding: .75rem clamp(.75rem, 2vw, 1.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.phc-consultation-panel {
+  min-width: 0;
+  padding: clamp(.75rem, 1.25vw, 1.25rem);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: #fff;
+}
+.phc-consultation-panel audio { display: block; width: 100%; }
+.phc-consultation-panel label input[type="checkbox"] { width: auto; margin-right: .5rem; }
+.phc-consultation-review .card { margin: .75rem 0 0; padding: .75rem; }
+.phc-consultation-review .kent-study-table :is(ul, ol) { margin: 0; padding-left: .9rem; }
+.phc-consultation-review .kent-study-table :is(th, td) { padding-inline: .4rem; }
+[data-theme="dark"] .phc-consultation-editor :is(.dialog-heading, #editorFooter, .phc-consultation-panel, .card) {
+  background: #19392b;
+  color: var(--dark);
+}
+@media (min-width: 760px) {
+  .phc-consultation-editor #editorFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phc-consultation-review { grid-column: 1 / -1; }
+}
+@media (min-width: 1160px) {
+  .phc-consultation-editor #editorFields {
+    grid-template-columns: minmax(0, 26fr) minmax(0, 31fr) minmax(0, 43fr);
+  }
+  .phc-consultation-review { grid-column: auto; }
+}
 
 .phc-repertory-ocr summary,
 .phc-repertory-ocr h3 { font-size: 1.3rem; font-weight: 750; }

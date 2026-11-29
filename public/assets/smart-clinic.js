@@ -749,12 +749,22 @@
         tools[0] = upload;
         tools[1] = recorder;
       }
-      ui.modal('Consultation document', mode === 'record' || mode === 'upload'
-        ? [...tools, ...caseFields, ...review] : [...caseFields, ...tools, ...review], values => ui.api(endpoint, {
+      const audioPanel = node('section');
+      audioPanel.className = 'phc-consultation-panel';
+      audioPanel.append(ui.el('h3', 'Audio and transcript'), ...tools);
+      const casePanel = node('section');
+      casePanel.className = 'phc-consultation-panel';
+      casePanel.append(ui.el('h3', 'Case notes'), ...caseFields);
+      const reviewPanel = node('section');
+      reviewPanel.className = 'phc-consultation-panel phc-consultation-review';
+      reviewPanel.append(...review);
+      const panels = mode === 'record' || mode === 'upload'
+        ? [audioPanel, casePanel, reviewPanel] : [casePanel, audioPanel, reviewPanel];
+      ui.modal('Consultation document', panels, values => ui.api(endpoint, {
         action: 'consultation', visitId: visit.id, version: saved?.version || 0,
         history: draftChart(values.history), observations: values.observations, follow_up: values.follow_up,
         consent: values.consent === 'yes', reviewed: values.reviewed === 'yes'
-      }));
+      }), {workspace: true});
       if (mode === 'manual') {
         history.focus();
         refreshLiveChart();
@@ -1789,8 +1799,10 @@
       void refreshChapters();
       void renderResults();
     }
-    panel.append(review, chapterLabel, chapterSummary, label, node('h2', 'Search results'), results, pager,
-      node('h2', 'Selected rubrics'), selection, chart, gradeChart, status);
+    const searchOutput = [node('h2', 'Search results'), results, pager];
+    const selectionOutput = [node('h2', 'Selected rubrics'), selection, chart, gradeChart];
+    panel.append(review, chapterLabel, chapterSummary, label,
+      ...(sessionStudy ? [...selectionOutput, ...searchOutput] : [...searchOutput, ...selectionOutput]), status);
     if (!sessionStudy) panel.append(kentImport(() => {
       for (const [id, rubric] of selected) {
         if (rubric.privateKent) selected.delete(id);

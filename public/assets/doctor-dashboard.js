@@ -19,11 +19,20 @@ async function api(path,body,retry=true){
 const read=(name,filter={})=>api('doctor-dashboard?'+new URLSearchParams({section:name,page,...filter}));
 const write=(action,data)=>api('doctor-dashboard',{action,data});
 function field(name,label,type='text',value='',options){const wrap=el('label',label),input=el(type==='textarea'?'textarea':type==='select'?'select':'input');input.name=name;if(!['textarea','select'].includes(type))input.type=type;if(options)for(const [v,t]of options){const o=el('option',t);o.value=v;input.append(o);}input.value=value??'';wrap.append(input);return wrap;}
-function card(title){const n=el('section',undefined,'card');if(title)n.append(el('h2',title));content.append(n);return n;}
+function card(title,parent=content){const n=el('section',undefined,'card');if(title)n.append(el('h2',title));parent.append(n);return n;}
 function badge(text){return el('span',text||'unlinked','badge '+text);}
 function table(parent,head,rows){const wrap=el('div',undefined,'table-wrap'),t=el('table'),h=el('thead'),tr=el('tr');head.forEach(x=>tr.append(el('th',x)));h.append(tr);t.append(h);const body=el('tbody');rows.forEach(row=>{const tr=el('tr');row.forEach(value=>{const td=el('td');td.append(value instanceof Node?value:document.createTextNode(value??'—'));tr.append(td);});body.append(tr);});t.append(body);wrap.append(t);parent.append(wrap);if(!rows.length)parent.append(el('p','No matching records.','empty'));}
 function pager(parent,more,reload){const n=el('div',undefined,'pager'),prev=button('← Previous',()=>{page--;reload();}),next=button('Next →',()=>{page++;reload();});prev.disabled=page===0;next.disabled=!more;n.append(prev,el('span','Page '+(page+1)),next);parent.append(n);}
-function modal(title,fields,save){$('editorTitle').textContent=title;$('editorFields').replaceChildren(...fields);message('',false,'editorMessage');editorSave=save;$('editor').showModal();}
+function modal(title,fields,save,{workspace=false}={}){
+ const editor=$('editor'),body=$('editorFields');
+ editor.classList.toggle('phc-consultation-editor',workspace);
+ $('editorTitle').textContent=title;
+ body.replaceChildren(...fields);
+ body.scrollTop=0;
+ message('',false,'editorMessage');
+ editorSave=save;
+ editor.showModal();
+}
 $('closeEditor').onclick=()=>$('editor').close();
 $('editor').addEventListener('close',()=>{if(!$('editor').open){$('editorFields').replaceChildren();editorSave=null;}});
 $('editorForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('editorSave').disabled=true;try{await editorSave(Object.fromEntries(new FormData(e.currentTarget)));$('editor').close();message('Saved.');}catch(e){message(e.message,true,'editorMessage');}finally{busy=false;$('editorSave').disabled=false;}};
@@ -43,8 +52,8 @@ function openConsultation(visit, mode) {
  return window.PHCSmartClinic.consultation(visit,{api,field,el,button,modal,message},mode);
 }
 
-function consultationHome(){
- const home=card();
+function consultationHome(parent){
+ const home=card(null,parent);
  home.classList.add('phc-case-workspace');
  const intro=el('header',undefined,'phc-case-intro');
  intro.append(el('div','PHC','phc-case-mark'),el('div'));
@@ -119,7 +128,20 @@ function consultationHome(){
  home.append(intro,panel,patientsPanel);
  void load();
 }
-async function appointments(){content.replaceChildren();if(section==='overview'&&smartClinic)consultationHome();const c=card(section==='overview'?"Today's clinic":"Appointment management"),form=datesToolbar(c,appointmentFilter);form.onsubmit=e=>{e.preventDefault();appointmentFilter=Object.fromEntries(new FormData(form));page=0;appointments().catch(e=>message(e.message,true));};const r=await read('appointments',{from:today(),to:today(),...appointmentFilter});const rows=r.items||[];
+async function appointments(){
+ content.replaceChildren();
+ let parent=content;
+ if(section==='overview'&&smartClinic){
+  parent=el('div',undefined,'phc-overview');
+  content.append(parent);
+  consultationHome(parent);
+ }
+ const c=card(section==='overview'?"Today's clinic":"Appointment management",parent);
+ if(parent!==content)c.classList.add('phc-overview-appointments');
+ const form=datesToolbar(c,appointmentFilter);
+ form.onsubmit=e=>{e.preventDefault();appointmentFilter=Object.fromEntries(new FormData(form));page=0;appointments().catch(e=>message(e.message,true));};
+ const r=await read('appointments',{from:today(),to:today(),...appointmentFilter});
+ const rows=r.items||[];
  if(section==='overview'){const grid=el('div',undefined,'grid');for(const [label,value]of [['Appointments on this page',Math.min(rows.length,30)],['Paid bookings',rows.slice(0,30).filter(b=>b.status==='paid').length]]){const stat=el('div',undefined,'stat');stat.append(el('strong',value),el('span',label));grid.append(stat);}c.append(grid);}
  c.append(el('p','Payment status and consultation completion are separate. Paid or order-linked appointments cannot be cancelled or moved here.','help'));
  table(c,['Date / time','Patient','Type','Payment','Visit','Action'],rows.slice(0,30).map(b=>{const actions=el('div',undefined,'actions');if(b.patient_id)actions.append(button('Profile',()=>openPatient(b.patient_id)));else actions.append(button('Link patient',()=>linkBooking(b)));if(b.visit_id&&['paid','clinic_paid'].includes(b.status))actions.append(button('Visit status',()=>visitState({id:b.visit_id,version:b.visit_version})));return [b.slot_date+' · '+b.slot_time,b.patient_name+' · '+b.mobile,b.consultation_kind+' · '+b.mode,el('span',money(b.amount_paise)+' · '+b.status),badge(b.visit_state),actions];}));pager(c,rows.length>30,()=>appointments().catch(e=>message(e.message,true)));}
