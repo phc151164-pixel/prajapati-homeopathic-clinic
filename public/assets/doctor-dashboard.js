@@ -125,7 +125,7 @@ function consultationHome(parent){
  prompt.setAttribute('role','status');
  patientsPanel.append(patientHeading,prompt,form,status,list,actions);
  panel.append(workflows,window.PHCSmartClinic.sourcePreferences());
- home.append(intro,panel,patientsPanel);
+ home.append(intro,panel,window.PHCSmartClinic.microphoneSetup(),patientsPanel);
  void load();
 }
 async function appointments(){

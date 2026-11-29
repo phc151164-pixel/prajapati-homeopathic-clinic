@@ -129,6 +129,18 @@ const srv = http.createServer(async (req,res) => {
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.addInitScript(() => {
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = descriptor => descriptor.name === 'microphone'
+        ? Promise.resolve({state: localStorage.getItem('fixture-mic-granted') ? 'granted' : 'prompt'})
+        : query(descriptor);
+      const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      window.phcTestMicrophoneStreams = [];
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        const stream = await capture(constraints);
+        localStorage.setItem('fixture-mic-granted', 'yes');
+        window.phcTestMicrophoneStreams.push(stream);
+        return stream;
+      };
       window.SpeechRecognition = class {
         get processLocally() { return this.local; }
         set processLocally(value) { this.local = value; }
@@ -150,6 +162,10 @@ const srv = http.createServer(async (req,res) => {
     };
     await page.locator('#appView').waitFor();
     await page.getByRole('heading',{name:'Consultation workspace'}).waitFor();
+    await page.getByRole('button',{name:'Set up microphone',exact:true}).click();
+    await page.getByText('Microphone is ready.',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(() => phcTestMicrophoneStreams
+      .flatMap(stream => stream.getTracks().map(track => track.readyState))), ['ended']);
     const workspace = page.locator('.phc-case-workspace');
     const today = page.locator('.phc-overview-appointments');
     const desktopWorkspace = await workspace.boundingBox();
@@ -175,6 +191,7 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button',{name:'Start recording',exact:true}).waitFor();
     const editor = page.locator('#editor');
     assert.deepEqual(await editor.boundingBox(), {x:0,y:0,width:390,height:844});
+    assert.equal(await editor.locator('input[name="consent"]:checked').count(),0);
     const panels = editor.locator('.phc-consultation-panel');
     const audio = await panels.nth(0).boundingBox();
     const notes = await panels.nth(1).boundingBox();
@@ -190,6 +207,8 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.setViewportSize({width:1280,height:900});
     await nav('Overview');
+    await page.getByText('Microphone is ready.',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Set up microphone',exact:true}).isVisible(),false);
     await primary.selectOption('Boericke');
     assert.equal(await secondary.inputValue(),'');
     await secondary.selectOption('Kent');
@@ -249,8 +268,8 @@ const srv = http.createServer(async (req,res) => {
     await page.getByLabel('Choose consultation audio').setInputFiles({name:'synthetic.wav',mimeType:'audio/wav',buffer:wave});
     const transcribeUpload = page.getByRole('button',{name:'Transcribe uploaded audio',exact:true});
     await transcribeUpload.click();
-    await page.getByText('Confirm consent for on-device transcription.',{exact:true}).waitFor();
-    await page.getByLabel('Allow on-device transcription of this file (patient consent)').check();
+    await page.getByText('Choose the patient consent option for uploaded audio.',{exact:true}).waitFor();
+    await page.getByRole('radio',{name:'Case notes + on-device transcription of uploaded audio',exact:true}).check();
     await transcribeUpload.click();
     await page.getByText('Transcript ready. Review it before saving.',{exact:true}).waitFor();
     await page.getByLabel('Live historical study chart').getByText('head pain',{exact:true}).waitFor();
@@ -282,9 +301,18 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.getByText('Search historical rubrics', {exact: true}).count(), 0);
     await page.getByText('Record audio for this session', {exact: true}).click();
     await page.getByRole('button', {name: 'Start recording'}).click();
-    await page.getByText('Confirm recording consent before starting.').waitFor();
-    await page.getByLabel('Patient consented to local audio recording').check();
-    await page.getByLabel('Patient consented to on-device transcription').check();
+    await page.getByText('Choose a patient consent option that includes recording.').waitFor();
+    assert.equal(await page.evaluate(() => phcTestMicrophoneStreams.length), 1);
+    const recordAndTranscribe = page.getByRole('radio',{name:'Case notes + recording + on-device transcription',exact:true});
+    const recordOnly = page.getByRole('radio',{name:'Case notes + recording only',exact:true});
+    await recordOnly.check();
+    await page.getByRole('button', {name: 'Start recording'}).click();
+    await page.getByText(/Maximum 15 minutes per recording/).waitFor();
+    await recordAndTranscribe.check();
+    await page.getByRole('button', {name: 'Stop recording'}).click();
+    await page.locator('audio[src^="blob:"]').waitFor();
+    assert.equal(await page.getByLabel('Editable transcript preview').inputValue(), '');
+    await page.getByRole('button', {name: 'Delete recording'}).click();
     await page.getByLabel('On-device transcription language').selectOption('en-IN');
     await page.getByRole('button', {name: 'Start recording'}).click();
     await page.getByText('Recording on this device.', {exact: false}).waitFor();
@@ -398,6 +426,7 @@ const srv = http.createServer(async (req,res) => {
     await page.waitForTimeout(27000);
     await page.getByRole('button', {name: 'Stop recording'}).click();
     await page.getByText('Saaras transcript ready for review.').waitFor();
+    assert.equal(await page.getByLabel(/Use Saaras v4 for this synthetic test clip/).isChecked(),false);
     assert.equal(await transcript.inputValue(), 'Existing draft\nपहला हिस्सा\nदूसरा हिस्सा');
     const playback = page.locator('audio[src^="blob:"]');
     const playbackUrl = await playback.getAttribute('src');
@@ -408,11 +437,12 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Create draft from transcript'}).click();
     assert.match(await historyField.inputValue(), /Chief complaint: sar dard hai aur khansi bhi hai/);
     assert.match(await historyField.inputValue(), /Duration: two days/);
-    await page.getByLabel('Patient consented to structured documentation').check();
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.equal(document.reviewed_at,null);
     await page.getByRole('button',{name:'Consultation document'}).click();
+    assert.equal(await page.getByRole('radio',{name:'Case notes only',exact:true}).isChecked(),true);
+    assert.equal(await recordAndTranscribe.isChecked(),false);
     await page.getByLabel('Review status').selectOption('yes');
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});

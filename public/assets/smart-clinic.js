@@ -519,14 +519,74 @@
     return label;
   }
 
+  function microphoneSetup() {
+    const panel = node('div');
+    panel.className = 'phc-microphone-setup';
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return panel;
+    const status = node('p', 'Allow microphone access for this browser or installed app.');
+    status.className = 'help';
+    status.setAttribute('role', 'status');
+    const setup = action('Set up microphone', async () => {
+      setup.disabled = true;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+        for (const track of stream.getTracks()) track.stop();
+        setup.hidden = true;
+        status.textContent = 'Microphone is ready.';
+      } catch (error) {
+        status.textContent = error.name === 'NotAllowedError'
+          ? 'Allow the microphone in your browser’s site settings, then try again.'
+          : 'Could not open the microphone. Check that it is connected, then try again.';
+      } finally {
+        setup.disabled = false;
+      }
+    });
+    panel.append(setup, status);
+    if (navigator.permissions?.query) {
+      void navigator.permissions.query({name: 'microphone'}).then(permission => {
+        if (permission.state !== 'granted' || setup.disabled) return;
+        setup.hidden = true;
+        status.textContent = 'Microphone is ready.';
+      }).catch(() => {});
+    }
+    return panel;
+  }
+
+  function consultationConsent(documentationSaved) {
+    const box = node('fieldset');
+    box.className = 'phc-consultation-consent';
+    box.append(node('legend', 'Patient consent for this consultation'));
+    const options = node('div');
+    box.append(options);
+    for (const [value, label] of [
+      ['record-transcribe', 'Case notes + recording + on-device transcription'],
+      ['record', 'Case notes + recording only'],
+      ['upload', 'Case notes + on-device transcription of uploaded audio'],
+      ['notes', 'Case notes only']
+    ]) {
+      const radio = node('input');
+      radio.type = 'radio';
+      radio.name = 'consent';
+      radio.value = value;
+      radio.required = true;
+      radio.checked = value === 'notes' && documentationSaved;
+      const option = node('label');
+      option.append(radio, node('span', label));
+      options.append(option);
+    }
+    const scope = () => box.querySelector('input:checked')?.value;
+    return {box, allowsRecording: () => ['record', 'record-transcribe'].includes(scope()),
+      allowsTranscription: () => scope() === 'record-transcribe', allowsUpload: () => scope() === 'upload'};
+  }
+
   async function consultation(visit, ui, mode) {
     const sources = [...repertorySources];
     const request = ++consultationRequest;
     try {
       const {document: saved} = await ui.api(endpoint + '?section=consultation&visitId=' + visit.id);
       if (request !== consultationRequest) return;
+      const consent = consultationConsent(Boolean(saved));
       const fields = [
-        consentCheckbox('consent', 'Patient consented to structured documentation', Boolean(saved)),
         ui.field('history', 'Patient-reported history', 'textarea', saved?.history),
         ui.field('observations', 'Clinician observations', 'textarea', saved?.observations),
         ui.field('follow_up', 'Clinician follow-up plan', 'textarea', saved?.follow_up),
@@ -534,12 +594,11 @@
           ['no', 'Save as draft'], ['yes', 'I am a qualified clinician and reviewed this version']
         ])
       ];
-      for (const label of fields.slice(1, 4)) label.querySelector('textarea').maxLength = 3000;
-      fields[0].querySelector('input').required = true;
+      for (const label of fields.slice(0, 3)) label.querySelector('textarea').maxLength = 3000;
       const detail = ui.el('p', saved?.reviewed_at ?
         'Last saved version reviewed on ' + new Date(saved.reviewed_at).toLocaleString('en-IN') :
         'Drafts require review by a qualified clinician.');
-      const history = fields[1].querySelector('textarea');
+      const history = fields[0].querySelector('textarea');
       const transcript = ui.field('transcriptPreview', 'Editable transcript preview', 'textarea', '');
       const preview = transcript.querySelector('textarea');
       preview.removeAttribute('name');
@@ -738,8 +797,8 @@
         refreshLiveChart();
         void showStudy().catch(error => { studyStatus.textContent = error.message; });
       });
-      const recorder = consultationRecorder(preview, ui);
-      const upload = consultationUpload(preview, ui);
+      const recorder = consultationRecorder(preview, ui, consent);
+      const upload = consultationUpload(preview, ui, consent);
       const tools = [recorder, upload, transcript];
       const review = [ui.el('h3', 'Live symptom and rubric draft'), importKent, liveStatus, liveChart, useTranscript, openStudy, studyStatus, study];
       const caseFields = [detail, ...fields, chart, classical, formatDraft, notesToRubrics, searchRubrics];
@@ -760,10 +819,11 @@
       reviewPanel.append(...review);
       const panels = mode === 'record' || mode === 'upload'
         ? [audioPanel, casePanel, reviewPanel] : [casePanel, audioPanel, reviewPanel];
-      ui.modal('Consultation document', panels, values => ui.api(endpoint, {
+      ui.modal('Consultation document', [consent.box, ...panels], values => ui.api(endpoint, {
         action: 'consultation', visitId: visit.id, version: saved?.version || 0,
         history: draftChart(values.history), observations: values.observations, follow_up: values.follow_up,
-        consent: values.consent === 'yes', reviewed: values.reviewed === 'yes'
+        consent: ['notes', 'record', 'record-transcribe', 'upload'].includes(values.consent),
+        reviewed: values.reviewed === 'yes'
       }), {workspace: true});
       if (mode === 'manual') {
         history.focus();
@@ -780,18 +840,14 @@
     }
   }
 
-  function consultationRecorder(preview, ui) {
+  function consultationRecorder(preview, ui, consent) {
     const box = node('details');
     box.append(node('summary', 'Record audio for this session'));
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       box.append(node('p', 'Local recording is unavailable in this browser.'));
       return box;
     }
-    const consent = node('input');
-    consent.type = 'checkbox';
-    const label = node('label', 'Patient consented to local audio recording ');
-    label.append(consent);
-    const voice = recordingTranscription(preview, ui);
+    const voice = recordingTranscription(preview, ui, consent.allowsTranscription);
     const audio = node('audio');
     audio.controls = true;
     audio.hidden = true;
@@ -855,12 +911,14 @@
     });
     const discard = action('Delete recording', () => {
       release();
+      voice.clearExternalConsent();
       status.textContent = 'Recording deleted.';
     });
     pause.disabled = resume.disabled = discard.disabled = true;
     const start = action('Start recording', async () => {
-      if (!consent.checked) {
-        status.textContent = 'Confirm recording consent before starting.';
+      if (!consent.allowsRecording()) {
+        status.textContent = 'Choose a patient consent option that includes recording.';
+        consent.box.querySelector('input').focus();
         return;
       }
       if (url) {
@@ -928,25 +986,30 @@
         status.textContent = 'Could not start recording. Check browser microphone permission.';
       }
     });
-    consent.addEventListener('change', () => {
-      if (consent.checked) return;
+    consent.box.addEventListener('change', () => {
+      if (consent.allowsRecording()) {
+        if (!consent.allowsTranscription()) voice.abortLocal();
+        return;
+      }
+      const hadAudio = start.disabled || Boolean(url);
       release();
+      voice.clearExternalConsent();
       start.disabled = false;
       stop.disabled = true;
-      status.textContent = 'Recording cleared.';
+      if (hadAudio) status.textContent = 'Recording cleared.';
     });
-    box.append(node('p', 'Audio stays in this tab and is discarded when you close the form.'), label, start, pause, resume, stop, discard, duration, status, audio, voice.box);
+    box.append(node('p', 'Local audio is discarded when you close the form.'), start, pause, resume, stop, discard, duration, status, audio, voice.box);
     return box;
   }
 
-  function consultationUpload(preview, ui) {
+  function consultationUpload(preview, ui, consent) {
     const box = node('details');
     const picker = node('input');
     picker.type = 'file';
     picker.accept = 'audio/*,.m4a,.wav,.webm,.mp3,.ogg,.aac';
     const label = node('label', 'Choose consultation audio');
     label.append(picker);
-    const voice = recordingTranscription(preview, ui, true);
+    const voice = recordingTranscription(preview, ui, consent.allowsUpload, true);
     const stopRecorder = stopDictation;
     stopDictation = () => {
       stopRecorder();
@@ -958,7 +1021,10 @@
       if (active) return;
       if (!file) return voice.setStatus('Choose an audio file.');
       if (file.size > 64 * 1024 * 1024) return voice.setStatus('Choose an audio file under 64 MB.');
-      if (!voice.canUpload()) return voice.setStatus('Confirm consent for on-device transcription.');
+      if (!consent.allowsUpload()) {
+        consent.box.querySelector('input[value="upload"]').focus();
+        return voice.setStatus('Choose the patient consent option for uploaded audio.');
+      }
       active = transcribe.disabled = true;
       try {
         voice.prepareUpload();
@@ -967,11 +1033,17 @@
         active = transcribe.disabled = false;
       }
     });
+    consent.box.addEventListener('change', () => {
+      if (active && !consent.allowsUpload()) {
+        voice.abort();
+        voice.setStatus('Uploaded audio transcription stopped.');
+      }
+    });
     box.append(node('summary', 'Upload audio for this session'), label, voice.box, transcribe);
     return box;
   }
 
-  function recordingTranscription(target, ui, uploadOnly = false) {
+  function recordingTranscription(target, ui, allowsTranscription, uploadOnly = false) {
     const box = node('div');
     const status = node('p');
     status.setAttribute('role', 'status');
@@ -979,12 +1051,9 @@
     const supported = typeof Speech?.available === 'function' && 'processLocally' in Speech.prototype;
     const language = ui.field('voiceLanguage', uploadOnly ? 'Uploaded audio language' : 'On-device transcription language', 'select', 'hi-IN',
       [['hi-IN', 'Hindi'], ['en-IN', 'English (India)']]);
-    const consent = consentCheckbox('voiceConsent', uploadOnly
-      ? 'Allow on-device transcription of this file (patient consent)' : 'Patient consented to on-device transcription');
-    const checkbox = consent.querySelector('input');
     const sarvamConsent = consentCheckbox('sarvamConsent', 'Use Saaras v4 for this synthetic test clip. Audio will be sent to Sarvam.');
     const sarvam = sarvamConsent.querySelector('input');
-    let useSarvam = false;
+    let useSarvam = false, localApproved = false;
     const select = language.querySelector('select');
     let recognition, worker, fallbackLanguage, finishWorker, generation = 0;
     const stop = () => {
@@ -1000,20 +1069,22 @@
       recognition?.abort();
       recognition = null;
     };
-    checkbox.addEventListener('change', () => {
-      if (checkbox.checked) return;
-      abort();
-      status.textContent = 'On-device transcription stopped.';
+    sarvam.addEventListener('change', () => {
+      if (!sarvam.checked && useSarvam) {
+        useSarvam = false;
+        abort();
+      }
     });
     async function prepare(installOnly = false) {
       if (!installOnly) {
         fallbackLanguage = undefined;
         useSarvam = sarvam.checked;
+        localApproved = !useSarvam && allowsTranscription();
         if (useSarvam) return true;
       }
-      if (!installOnly && !checkbox.checked) return true;
+      if (!installOnly && !localApproved) return true;
       const useFallback = () => {
-        if (!installOnly && checkbox.checked) fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english';
+        if (!installOnly && localApproved) fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english';
         status.textContent = 'PHC transcription will run on this device after you stop recording. The first run downloads model files.';
         return true;
       };
@@ -1026,7 +1097,7 @@
           await Speech.install(options);
           availability = await Speech.available(options);
         }
-        if (!installOnly && !checkbox.checked) return false;
+        if (!installOnly && !localApproved) return true;
         const languageName = options.langs[0] === 'hi-IN' ? 'Hindi' : 'English (India)';
         if (availability === 'available') {
           status.textContent = languageName + ' is ready for on-device transcription.';
@@ -1046,7 +1117,7 @@
       return false;
     }
     async function start(track) {
-      if (useSarvam || fallbackLanguage || !supported || !checkbox.checked || recognition || track?.readyState !== 'live') return;
+      if (!localApproved || fallbackLanguage || !supported || recognition || track?.readyState !== 'live') return;
       const token = ++generation;
       const lang = select.value;
       try {
@@ -1141,10 +1212,12 @@
             status.textContent = error.message + (target.value ? ' Review the text already available before saving.' : '');
             target.dispatchEvent(new Event('input'));
           }
+        } finally {
+          if (token === generation) sarvam.checked = false;
         }
         return;
       }
-      if (!fallbackLanguage || !checkbox.checked) return;
+      if (!fallbackLanguage || !localApproved) return;
       const token = generation;
       let context;
       status.textContent = 'Preparing the recording and loading the on-device model…';
@@ -1161,7 +1234,7 @@
         source.connect(offline.destination);
         source.start();
         const samples = (await offline.startRendering()).getChannelData(0);
-        if (token !== generation || !checkbox.checked) return;
+        if (token !== generation || !localApproved) return;
         worker = new Worker('/assets/phc-transcription-worker-local.js', {type: 'module'});
         const fail = reason => {
           if (token !== generation) return;
@@ -1201,7 +1274,7 @@
       }
     }
     if (!uploadOnly) stopDictation = abort;
-    box.append(language, consent);
+    box.append(language);
     if (!uploadOnly) box.append(sarvamConsent);
     if (!uploadOnly && supported) {
       if (typeof Speech.install === 'function') {
@@ -1221,9 +1294,19 @@
     box.append(status);
     return {box, prepare, start, stop, abort, transcribeRecording,
       setStatus(text) { status.textContent = text; },
-      canUpload: () => checkbox.checked,
-      prepareUpload() { abort(); fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english'; },
-      get usedLiveRecognition() { return !useSarvam && !fallbackLanguage && checkbox.checked; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
+      abortLocal() {
+        if (!localApproved) return;
+        localApproved = false;
+        abort();
+        status.textContent = 'On-device transcription stopped for this recording.';
+      },
+      clearExternalConsent() { sarvam.checked = false; },
+      prepareUpload() {
+        abort();
+        localApproved = true;
+        fallbackLanguage = select.value === 'hi-IN' ? 'hindi' : 'english';
+      },
+      get usedLiveRecognition() { return localApproved && !fallbackLanguage; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
   }
 
   function kentPrivateReader() {
@@ -1958,7 +2041,7 @@
   }
 
   window.PHCSmartClinic = {
-    consultation, repertorisation, medicines, sourcePreferences,
+    consultation, repertorisation, medicines, sourcePreferences, microphoneSetup,
     close() {
       consultationRequest++;
       stopDictation();
