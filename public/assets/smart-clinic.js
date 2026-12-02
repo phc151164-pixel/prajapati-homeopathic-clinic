@@ -139,12 +139,16 @@
     ['Expectoration', 'bloody', /बलगम\s*में\s*खून|\b(?:blood in (?:the )?phlegm|bloody sputum|balgam mein khoon)\b/iu],
     ['Chest', 'pain', /(?:सीने|छाती)\s*(?:में\s*)?(?:दर्द|पीड़ा)|\b(?:chest pain|(?:seene|chha?ati) (?:mein |me )?dard)\b/iu],
     ['Chest', 'palpitation', /दिल\s*(?:बहुत\s+)?तेज\u093c?\s*धड़क|दिल\s*की\s*(?:तेज\u093c?\s+)?धड़कन\s*(?:बढ़|तेज\u093c?)|\b(?:palpitations?|racing heart|heart (?:is )?racing|dil tez dhadak\w*)\b/iu],
+    ['Chest', 'swelling axillary glands', /(?:बगल|कांख|काँख|एक्ज\u093c?िला|एक्सिला)(?:[^।.!?,]{0,36})(?:गाँठ|गांठ|गिठान|गठान|सूजन)|\b(?:(?:axilla|axillary region|underarm|armpit).{0,32}(?:lump|swelling)|(?:lump|swelling).{0,32}(?:armpit|underarm|axilla))\b/iu],
+    ['Extremities', 'cracks feet heel', /एड\u093c?(?:ी|िय[ाँांों]+)\s*(?:भी\s*)?फट|\b(?:cracked heels?|heels? (?:are )?cracked)\b/iu],
+    ['Skin', 'cracks bloody', /(?:खून|रक्त)\s*(?:भी\s*)?(?:निकल|बह).{0,22}एड\u093c?|(?:फटी|फटे)\s*एड\u093c?.{0,25}(?:खून|रक्त)|\b(?:blood|bleed\w*)\b.{0,28}\b(?:cracked heels?|heel cracks?)\b/iu],
     ['Back', 'pain lumbar', /कमर\s*(?:में\s*)?दर्द|\b(?:lower back pain|kamar (?:mein |me )?dard)\b/iu],
     ['Back', 'pain', /पीठ\s*(?:में\s*)?दर्द|\b(?:back pain|backache|peeth (?:mein |me )?dard)\b/iu],
     ['Sleep', 'sleeplessness', /अनिद्रा|नींद\s*(?:की कमी|आने में दिक्कत)|\b(?:insomnia|sleeplessness|trouble sleeping)\b/iu],
     ['Chill', 'shaking', /कंपकंपी|कँपकँपी|\b(?:shivering|kapkapi|chills)\b/iu],
     ['Fever', 'heat in general', /बुखार|\b(?:bukhar|fever)\b/iu],
     ['Perspiration', 'profuse', /बहुत\s*पसीना|ज्यादा\s*पसीना|\b(?:excessive sweating|sweating a lot|zyada pasina)\b/iu],
+    ['Perspiration', 'scanty sweat', /पसीना\s*(?:भी\s*)?(?:बहुत\s*)?कम|कम\s*पसीना|\b(?:little sweat(?:ing)?|sweat\w* (?:very )?little|reduced sweating|scanty sweat|pasina (?:bahut )?kam)\b/iu],
     ['Skin', 'itching', /खुजली|खुजाल|\b(?:khujli|khujali|itching|itchy|pruritus)\b/iu],
     ['Skin', 'eruptions', /त्वचा\s*(?:पर|पे)\s*(?:लाल\s+)?(?:चकत्त[ेा]|दाने)|\b(?:skin rash|rash on (?:my |the )?skin|skin eruptions?)\b/iu],
     ['Generalities', 'weakness', /कमज़ोरी|कमजोरी|\b(?:general weakness|weakness|kamzori|kamjori)\b/iu],
@@ -233,7 +237,7 @@
       mindDifficultyPhrases.has(term) ? rest.replace(pattern, ' ') : rest, text);
     return negation.test(absenceVocabulary.reduce((rest, [, , pattern]) => rest.replace(pattern, ' '), afterKnownDifficulties));
   }
-  const clauseBoundary = /\s*(?:[,，]|(?<![\p{L}\p{M}])(?:and also|साथ ही|साथ में|and|aur|और|तथा|or(?=\s+[^,]+\bbhi\b))(?![\p{L}\p{M}]))\s*/iu;
+  const clauseBoundary = /\s*(?:[,，]|(?<![\p{L}\p{M}])(?:and also|साथ ही|(?<!इसके )साथ में|and|aur|और|तथा|or(?=\s+[^,]+\bbhi\b))(?![\p{L}\p{M}]))\s*/iu;
   const contrastBoundary = /\s*,?\s+(?:लेकिन|मगर|परंतु|lekin|magar|but)\s+/iu;
   const ambiguousCold = /^(?:(?:मुझे|mujhe|i have)\s+)?(?:सर्दी|ठंड|sardi|sardee|thand|cold)(?:\s+(?:है|hai|hoti hai|होती है))?[.!।]?$/iu;
   const normalizePhrase = text => text.normalize('NFC').replace(/[\u200c\u200d]/gu, '').replace(/[^\S\n]+/gu, ' ');
@@ -294,6 +298,8 @@
     const mind = mindVocabulary.filter(([, pattern]) => pattern.test(text));
     if (mind.length > 1) return {terms: '', chapter: ''};
     const regionalHits = chapterHits(text).filter(([chapter]) => chapter !== 'Generalities' || !limbs);
+    const axilla = regionalHits.some(([chapter, query]) => chapter === 'Chest' && query === 'swelling axillary glands');
+    if (axilla && (head || cough || limbs || mind.length || regionalHits.length > 1)) return {terms: '', chapter: ''};
     if (mind.length === 1) {
       if (regionalHits.length || head || cough || limbs) return {terms: '', chapter: ''};
       const [[query]] = mind;
@@ -328,6 +334,8 @@
     }
     if (regionalHits.length === 1) {
       const [[chapter, query]] = regionalHits;
+      if (query === 'cracks bloody') return {terms: query, chapter, relatedOnly: true};
+      if (query === 'swelling axillary glands') return {terms: query, chapter, relatedOnly: true};
       return {terms: query, chapter};
     }
     if (regionalHits.length > 1) return {terms: '', chapter: ''};
@@ -337,6 +345,21 @@
 
   function englishSearchTerms(text) {
     return rubricSearchContext(text).terms;
+  }
+
+  function translationParts(text) {
+    const parts = [];
+    for (const sentence of text.match(/[^.!?।॥;\n]+[.!?।॥;]*|[.!?।॥;]+/gu) || []) {
+      let remainder = sentence.trim();
+      while (remainder.length > 320) {
+        const space = remainder.lastIndexOf(' ', 320);
+        const cut = space > 0 ? space : 320;
+        parts.push(remainder.slice(0, cut));
+        remainder = remainder.slice(cut).trimStart();
+      }
+      if (remainder) parts.push(remainder);
+    }
+    return parts;
   }
 
   function repertorySearchQuery(input, chapter = '', broaderTerms) {
@@ -415,7 +438,7 @@
 
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
-      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery};
+      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery, translationParts};
     return;
   }
 
@@ -817,6 +840,87 @@
       const transcript = ui.field('transcriptPreview', 'Editable transcript preview', 'textarea', '');
       const preview = transcript.querySelector('textarea');
       preview.removeAttribute('name');
+      const englishTranscript = ui.field('englishTranscript', 'Full English translation', 'textarea', '');
+      const englishPreview = englishTranscript.querySelector('textarea');
+      englishPreview.removeAttribute('name');
+      englishPreview.readOnly = true;
+      englishPreview.lang = 'en';
+      const translationStatus = node('p');
+      translationStatus.setAttribute('role', 'status');
+      const translation = node('details');
+      let translationTask, translatedText = '';
+      const translatedExcerpts = new Map();
+      function resetTranslation() {
+        translationTask?.abort();
+        translationTask = undefined;
+        translatedText = '';
+        translatedExcerpts.clear();
+        englishPreview.value = '';
+        translationStatus.textContent = '';
+      }
+      async function translateTranscript(interactive = false) {
+        const text = reviewText();
+        if (!text || text === translatedText || translationTask) return;
+        translation.open = true;
+        const parts = translationParts(text);
+        const hindi = parts.map(part => /\p{Script=Devanagari}/u.test(part));
+        if (!hindi.includes(true)) {
+          englishPreview.value = text;
+          translationStatus.textContent = 'For Hindi written in Roman letters, use the Saaras English translation setting or record in Hindi (देवनागरी).';
+          return;
+        }
+        if (!window.Translator?.create) {
+          translationStatus.textContent = 'On-device Hindi translation is unavailable on this browser. Saaras test settings offer English translation for synthetic audio.';
+          return;
+        }
+        const options = {sourceLanguage: 'hi', targetLanguage: 'en'};
+        const task = new AbortController();
+        translationTask = task;
+        const {signal} = task;
+        let translator;
+        try {
+          translationStatus.textContent = 'Checking the Hindi-to-English language pack…';
+          const availability = await window.Translator.availability(options);
+          if (signal.aborted) return;
+          if (availability === 'unavailable') {
+            translationStatus.textContent = 'This browser does not support the Hindi-to-English language pack.';
+            return;
+          }
+          if (availability !== 'available' && !interactive) {
+            translationStatus.textContent = 'Select Translate full transcript to English once to prepare the language pack.';
+            return;
+          }
+          translator = await window.Translator.create({...options, signal, monitor(monitor) {
+            monitor.addEventListener('downloadprogress', event => {
+              if (!signal.aborted) translationStatus.textContent = 'Downloading the language pack: ' + Math.round(event.loaded * 100) + '%.';
+            });
+          }});
+          const output = [];
+          for (const [i, source] of parts.entries()) {
+            if (signal.aborted) return;
+            if (hindi[i]) {
+              translationStatus.textContent = 'Translating part ' + (i + 1) + ' of ' + parts.length + '…';
+            }
+            output.push(hindi[i] ? (await translator.translate(source, {signal})).trim() : source);
+          }
+          if (signal.aborted || text !== reviewText()) return;
+          for (const [i, source] of parts.entries()) {
+            const excerpts = transcriptExcerpts(source);
+            if (hindi[i] && output[i] && excerpts.length === 1) translatedExcerpts.set(excerpts[0], output[i]);
+          }
+          englishPreview.value = output.map((part, i) => part || '[Translation missing] ' + parts[i]).join('\n');
+          translatedText = text;
+          translationStatus.textContent = 'English draft ready. Check it against the original wording.';
+          refreshLiveChart();
+        } catch {
+          if (!signal.aborted) translationStatus.textContent = 'Could not complete on-device translation. The original text is available. Try again.';
+        } finally {
+          translator?.destroy();
+          if (translationTask === task) translationTask = undefined;
+        }
+      }
+      translation.append(node('summary', 'English translation'), action('Translate full transcript to English', () => void translateTranscript(true)),
+        englishTranscript, translationStatus);
       const liveChart = node('div');
       liveChart.setAttribute('aria-label', 'Live historical study chart');
       const liveStatus = node('p');
@@ -903,7 +1007,15 @@
         moreSymptoms.hidden = true;
         if (!text) return;
         const allExcerpts = transcriptExcerpts(text);
-        const excerpts = allExcerpts.slice(-excerptLimit).map(excerpt => ({excerpt, ...rubricSearchContext(excerpt)}));
+        const excerpts = allExcerpts.slice(-excerptLimit).flatMap(excerpt => {
+          const original = rubricSearchContext(excerpt);
+          const english = translatedExcerpts.get(excerpt);
+          if (original.terms || !english || uncertain.test(excerpt) || unresolvedNegation(normalizePhrase(excerpt))) {
+            return {excerpt, ...original};
+          }
+          const translated = transcriptExcerpts(english).map(rubricSearchContext).filter(context => context.chapter);
+          return translated.length ? translated.map(context => ({excerpt, ...context, relatedOnly: true})) : {excerpt, ...original};
+        });
         liveStatus.textContent = 'Finding historical rubric matches…';
         try {
           const entries = studyEntries(await library());
@@ -923,12 +1035,13 @@
             header.append(node('th', heading));
           }
           const body = table.createTBody();
-          for (const [i, {excerpt, terms, chapter}] of excerpts.entries()) {
+          for (const [i, {excerpt, terms, chapter, relatedOnly}] of excerpts.entries()) {
             const row = body.insertRow();
             for (const value of [excerpt, terms || 'English terms need review']) row.insertCell().textContent = value;
             const candidates = node('ul');
             const {matches: rubrics, total, broader, fullKent, draftRubric} = matches[i];
             if (broader) candidates.append(node('li', 'Broader source rubrics. Check the missing qualifier.'));
+            if (relatedOnly && rubrics.length) candidates.append(node('li', 'Related historical wording. Check the original symptom before using a rubric.'));
             for (const rubric of rubrics) {
               const item = node('li');
               item.append(action(rubric.label + ' · ' + rubric.source + ' · ' + rubric.pageLabel, async () => {
@@ -956,7 +1069,7 @@
                 confirm.disabled = true;
                 confirm.textContent = 'Rubric selected';
               }
-              if (rubric.id === draftRubric?.id) {
+              if (!relatedOnly && rubric.id === draftRubric?.id) {
                 const key = excerpt + '\n' + rubric.id;
                 const draft = node('label');
                 draft.className = 'checkbox';
@@ -992,9 +1105,10 @@
           draftVersion = version;
           syncDraftControls();
           const matched = matches.filter(result => result.total > 0).length;
-          liveStatus.textContent = 'Reviewed ' + excerpts.length + ' of ' + allExcerpts.length +
-            ' excerpts. ' + matched + ' with historical matches. Review the checked draft matches or choose another rubric.';
-          moreSymptoms.hidden = excerpts.length >= allExcerpts.length;
+          const reviewedCount = Math.min(allExcerpts.length, excerptLimit);
+          liveStatus.textContent = 'Reviewed ' + reviewedCount + ' of ' + allExcerpts.length +
+            ' excerpts. ' + matched + ' symptom searches with historical matches.';
+          moreSymptoms.hidden = reviewedCount >= allExcerpts.length;
         } catch (error) {
           if (version === chartVersion) liveStatus.textContent = error.message;
         }
@@ -1006,11 +1120,18 @@
         liveTimer = setTimeout(updateLiveChart, 180);
         studyPanel?.refreshTranscript();
       }
-      preview.addEventListener('input', refreshLiveChart);
+      preview.addEventListener('input', () => {
+        resetTranslation();
+        refreshLiveChart();
+      });
       history.addEventListener('input', () => {
-        if (includeHistory) refreshLiveChart();
+        if (includeHistory) {
+          resetTranslation();
+          refreshLiveChart();
+        }
       });
       preview.addEventListener('phc:transcript-ready', () => {
+        if (/\p{Script=Devanagari}/u.test(reviewText())) void translateTranscript();
         if (reviewText()) void showStudy().catch(error => { studyStatus.textContent = error.message; });
       });
       const importKent = kentImport(() => {
@@ -1077,6 +1198,7 @@
         }
         includeHistory = true;
         refreshLiveChart();
+        if (/\p{Script=Devanagari}/u.test(reviewText())) void translateTranscript(true);
         reviewTitle.focus();
         void showStudy().catch(error => { studyStatus.textContent = error.message; });
       });
@@ -1126,7 +1248,7 @@
       reviewTitle.tabIndex = -1;
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
-      const tools = [recorder, upload, transcript];
+      const tools = [recorder, upload, transcript, translation];
       const review = [reviewTitle, importKent, liveStatus, confirmDrafts, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
       const caseFields = [detail, ...fields, notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
       if (mode === 'record') recorder.open = true;
@@ -1157,6 +1279,7 @@
         refreshLiveChart();
       }
       document.getElementById('editor').addEventListener('close', () => {
+        resetTranslation();
         clearTimeout(liveTimer);
         chartVersion++;
         stopDictation();

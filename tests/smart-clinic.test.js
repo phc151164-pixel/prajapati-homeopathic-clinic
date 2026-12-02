@@ -288,6 +288,20 @@ test('Hindi, Hinglish and English equivalents lead to the same historical search
   assert.equal(repertorySearchQuery('head pain pressing coughing').query,'head pain pressing coughing');
 });
 
+test('translation chunks cover the original text and the sample complaints stay separate', () => {
+  const {translationParts, transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const source = 'सिर में दर्द है और बगल में एक गिठान है। पसीना बहुत कम आता है और मेरी एड़ियाँ फटती हैं और इसके साथ में खून निकलता है एड़ियों से।';
+  assert.equal(translationParts(source).join(' '),source);
+  const long = 'यह वाक्य '.repeat(100).trim();
+  assert.equal(translationParts(long).join(' '), long);
+  assert.ok(translationParts(long).every(part => part.length <= 320));
+  assert.deepEqual(transcriptExcerpts(source).map(rubricSearchContext), [
+    {chapter:'Head',terms:'head pain'}, {chapter:'Chest',terms:'swelling axillary glands',relatedOnly:true},
+    {chapter:'Perspiration',terms:'scanty sweat'}, {chapter:'Extremities',terms:'cracks feet heel'},
+    {chapter:'Skin',terms:'cracks bloody',relatedOnly:true}
+  ]);
+});
+
 test('structured case records preserve labelled facts and unlabelled source wording', () => {
   const {caseRecordSections} = require('../public/assets/smart-clinic.js');
   const record = Object.fromEntries(caseRecordSections(

@@ -573,6 +573,36 @@ const srv = http.createServer(async (req,res) => {
         await mobile.locator('#nav').getByRole('button',{name:'Patient records',exact:true}).click();
         await mobile.getByRole('button',{name:'Open profile',exact:true}).click();
         await mobile.getByRole('button',{name:'Consultation document'}).click();
+        await mobile.evaluate(() => {
+          window.Translator = {
+            async availability({sourceLanguage, targetLanguage}) {
+              if (sourceLanguage !== 'hi' || targetLanguage !== 'en') throw Error('Expected Hindi to English');
+              return 'available';
+            },
+            async create() {
+              return {
+                async translate(source) {
+                  if (!source.endsWith('।')) throw Error('Expected original punctuation');
+                  return source.startsWith('सिर') ? 'My head hurts and I feel a lump in my armpit.'
+                    : 'I sweat very little. My heels crack and bleed.';
+                },
+                destroy() {}
+              };
+            }
+          };
+        });
+        const transcript = mobile.getByLabel('Editable transcript preview');
+        await transcript.fill('सिर में दर्द है और बगल में एक गिठान है। पसीना बहुत कम आता है और मेरी एड़ियाँ फटती हैं और इसके साथ में खून निकलता है एड़ियों से।');
+        await mobile.locator('summary').filter({hasText:/^English translation$/}).click();
+        await mobile.getByRole('button',{name:'Translate full transcript to English'}).click();
+        await mobile.getByText('English draft ready. Check it against the original wording.').waitFor();
+        assert.equal(await mobile.getByLabel('Full English translation').inputValue(),
+          'My head hurts and I feel a lump in my armpit.\nI sweat very little. My heels crack and bleed.');
+        const example = mobile.getByLabel('Live historical study chart');
+        await example.getByRole('button',{name:/^Perspiration → SCANTY sweat · Kent/i}).first().waitFor();
+        await example.getByRole('button',{name:/^Extremities → CRACKS.* → Feet → heel · Kent/i}).first().waitFor();
+        await example.getByRole('button',{name:/^Chest → SWELLING → Axillary glands · Kent/i}).first().waitFor();
+        await example.getByRole('button',{name:/^Skin → CRACKS → deep, bloody · Kent/i}).first().waitFor();
         await mobile.getByLabel('Editable transcript preview').fill(
           'मुझे छींक आती है और कमर में दर्द है। अंधेरे से डर लगता है और ध्यान नहीं लगता। jaldi gussa aata hai. शायद मुझे घबराहट होती है।'
         );
