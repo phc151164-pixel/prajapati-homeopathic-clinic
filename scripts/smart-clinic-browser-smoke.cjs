@@ -628,9 +628,11 @@ const srv = http.createServer(async (req,res) => {
         await example.getByRole('button',{name:/^Chest → SWELLING → Axillary glands · Kent/i}).first().waitFor();
         await example.getByRole('button',{name:/^Skin → CRACKS → deep, bloody · Kent/i}).first().waitFor();
         await mobile.getByLabel('Editable transcript preview').fill(
-          'मुझे छींक आती है और कमर में दर्द है। अंधेरे से डर लगता है और ध्यान नहीं लगता। jaldi gussa aata hai. शायद मुझे घबराहट होती है।'
+          'मुझे छींक आती है और कमर में दर्द है। अंधेरे से डर लगता है और ध्यान नहीं लगता। jaldi gussa aata hai. शायद मुझे घबराहट होती है। शाम को मेरा दिल भारी लगता है। मुझे घर की याद आती है।'
         );
         const suggestions = mobile.getByLabel('Live historical study chart');
+        await suggestions.getByRole('button',{name:/^Mind → SADNESS.* → evening · Kent/i}).first().waitFor();
+        await suggestions.getByRole('button',{name:/^Mind → HOME-SICKNESS · Kent/i}).first().waitFor();
         await suggestions.getByRole('button',{name:/^Nose →/}).first().waitFor();
         await suggestions.getByRole('button',{name:/^Back →.*Lumbar/}).first().waitFor();
         const fear = suggestions.getByRole('row').filter({hasText:'अंधेरे से डर लगता है'});

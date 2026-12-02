@@ -256,6 +256,25 @@ test('Hindi and Hinglish Mind excerpts use English Kent headings independently',
   }
 });
 
+test('spoken feelings retain timing and context in Mind search and history', () => {
+  const {transcriptExcerpts, rubricSearchContext, reportedHistoryDraft} = require('../public/assets/smart-clinic.js');
+  const text = 'शाम को मेरा दिल भारी लगता है और मुझे घर की याद आती है। भविष्‍य की फ़िक्र रहती है।';
+  assert.deepEqual(transcriptExcerpts(text).map(rubricSearchContext), [
+    {chapter:'Mind',terms:'sadness evening',broaderTerms:'sadness'},
+    {chapter:'Mind',terms:'home sickness'},
+    {chapter:'Mind',terms:'anxiety future',broaderTerms:'anxiety'}
+  ]);
+  assert.deepEqual(rubricSearchContext('mera dil bhari hai'),{chapter:'Mind',terms:'sadness'});
+  assert.deepEqual(rubricSearchContext('अकेले में रो पड़ती हूँ'),{chapter:'Mind',terms:'weeping alone',broaderTerms:'weeping'});
+  assert.deepEqual(rubricSearchContext('सबने मुझे अकेला छोड़ दिया'),{chapter:'Mind',terms:'forsaken feeling'});
+  assert.deepEqual(rubricSearchContext('मुझे अब पछतावा नहीं होता'),{chapter:'',terms:''});
+  assert.equal(rubricSearchContext('क्या आपको डर और घबराहट होती है').terms,'');
+  assert.equal(transcriptExcerpts('क्या आपको डर और घबराहट होती है').length,1);
+  assert.deepEqual(reportedHistoryDraft('Doctor: क्या डर लगता है?\nPatient: मेरा दिल भारी लगता है।'), [
+    {heading:'Patient-reported mood or stress',values:['मेरा दिल भारी लगता है।']}
+  ]);
+});
+
 test('Hindi, Hinglish and English equivalents lead to the same historical search', () => {
   const {transcriptExcerpts, rubricSearchContext, repertorySearchQuery} = require('../public/assets/smart-clinic.js');
   for (const [chapter, terms, phrases] of [

@@ -54,6 +54,7 @@
   ];
   const patientWording = /(?:^|\s)(?:मुझे|मुझको|मुझमें|मेरे|मेरी|मेरा|हमको|मैं|मुझसे)(?=\s|$)|\b(?:i|my|mujhe|mujhko|mere|meri|mera|main)\b/iu;
   const historyQuestion = /\?|(?:^|\s)(?:क्या|कब|कितने|कहाँ|कहां|क्यों|कैसे|कितनी|कौन सी)(?=\s|$)|\b(?:do you|did you|are you|have you|how long|what is|when did|kab se|kya aap)\b/iu;
+  const emotionQuestion = /^(?:(?:doctor|clinician|डॉक्टर)\s*[:：]\s*)?(?:क्या\s|kya\s|(?:do you|did you|are you|have you)\b)/iu;
 
   function reportedHistoryDraft(transcript) {
     const sections = classicalHeadings.map(() => new Set());
@@ -79,10 +80,12 @@
         return;
       }
       if (speaker !== 'patient' && !durationAnswer && !continuation && !patientWording.test(text)) return;
+      const mood = mindVocabulary.some(([, pattern]) => pattern.test(normalizePhrase(text)));
       for (const [cue, section] of historyCues) {
-        if (cue.test(text) && (section !== 4 || hasSymptom(text))) sections[section].add(text);
+        const matched = cue.test(text) || (section === 6 && mood);
+        if (matched && (section !== 4 || hasSymptom(text))) sections[section].add(text);
       }
-      if (!firstComplaint && !sections[0].size && !unresolvedNegation(normalizePhrase(text)) &&
+      if (!firstComplaint && !sections[0].size && !mood && !unresolvedNegation(normalizePhrase(text)) &&
           !uncertain.test(text) && !historyCues.slice(5).some(([cue]) => cue.test(text)) && hasSymptom(text)) {
         firstComplaint = text;
       }
@@ -173,19 +176,22 @@
   ];
   // Common spoken phrases mapped to words printed in Kent's chapter/rubric headings.
   const mindVocabulary = [
-    ['anxiety', /घबरा(?:हट|ता|ती|ते|ना)|चिंता|चिन्ता|फिक्र|फ़िक्र|\b(?:ghabra\w*|chinta|fikar|fikr|worried|worry|anxious|anxiety)\b/iu],
+    ['anxiety', /घबरा(?:हट|ता|ती|ते|ना)|चिंता|चिन्ता|फ\u093c?िक्र|\b(?:ghabra\w*|chinta|fikar|fikr|worried|worry|anxious|anxiety)\b/iu],
     ['restlessness', /बेचैन|अशांत|\b(?:bechain\w*|restless\w*|uneasy)\b/iu],
     ['fear', /डर|भय|खौफ|ख़ौफ़|\b(?:dar|darr|bhay|khauf|fear\w*|afraid|scared)\b/iu],
     ['anger', /गुस्सा|गुस्स[ेा]|क्रोध|\b(?:guss[ae]|gussa|krodh|angry|anger)\b/iu],
     ['irritability', /चि[ड़ड]चि[ड़ड]|झुंझल|झुँझल|\b(?:chidchid\w*|chidhchid\w*|jhunjhla\w*|irritab\w*|annoyed easily|easily annoyed)\b/iu],
-    ['sadness', /उदास(?!ीन)|मायूस|मन\s*(?:भारी|उखड़ा)|\b(?:udaas(?:i)?|udas(?:i)?|mayus\w*|sad|sadness|low mood|feeling down)\b/iu],
-    ['weeping', /रोना|रो\s+(?:पड़|दे|दिया)|आ[ँं]सू\s*(?:आ|निकल)|\b(?:rona|ro pad\w*|cry|cries|crying|weeping|tearful)\b/iu],
-    ['grief', /शोक|\b(?:shok|grief|griev\w*|bereave\w*)\b/iu],
+    ['sadness', /उदास(?!ीन)|मायूस|मन\s*(?:भारी|उख[डड़]ा)|दिल\s*(?:भारी|बुझा\s*बुझा)|\b(?:udaas(?:i)?|udas(?:i)?|mayus\w*|sad|sadness|low mood|feel(?:ing)? down|(?:dil|mann?) (?:bahut )?bhaari|(?:dil|mann?) (?:bahut )?bhari)\b/iu],
+    ['weeping', /रोना|रो\s+(?:प[ड़ड]|दे|दिया)|आ[ँं]सू\s*(?:आ|निकल)|आ[ँं]ख[ोों]*\s*भर\s*(?:आ|जात)|\b(?:rona|ro pad\w*|aans(?:u|oo) (?:aa|nikal)\w*|cry|cries|crying|weeping|tearful)\b/iu],
+    ['grief', /शोक|किसी\s*अपने\s*के\s*(?:गु[ज़ज]\u093c?र|चल\s*बस)|\b(?:shok|grief|griev\w*|bereave\w*|grieving a loss)\b/iu],
     ['despair', /हताश|निराशा|उम्मीद\s*खो|\b(?:hataash\w*|nirasha|despair|hopeless\w*)\b/iu],
     ['concentration difficult', /ध्यान\s*(?:न(?:हीं|ही)\s*लग|भटक|लगाने में (?:दिक्कत|मुश्किल))|एकाग्र\S*\s*(?:में (?:दिक्कत|कमी)|न(?:हीं|ही))|\b(?:dhya+n (?:nahi|nahin|nhi) lag\w*|dhya+n bhatak\w*|(?:difficulty|trouble) (?:with |in )?(?:concentrating|concentration|focusing)|(?:cannot|can't|can’t) (?:focus|concentrate))\b/iu],
     ['forgetful', /भूल\s*(?:जा|गया|गई)|भुलक्कड़|याद\s*(?:न(?:हीं|ही)\s*रह|दाश्त\s*कम[ज़ज]ोर)|\b(?:bhool ja\w*|bhul ja\w*|yaad (?:nahi|nahin|nhi) reh\w*|forget\w*|poor memory|weak memory)\b/iu],
     ['confidence want self', /आत्म[-\s]?विश्वास\s*(?:कम|की कमी|न(?:हीं|ही))|\b(?:atma\s*vishwas kam|self[- ]confidence (?:is )?low|(?:low|lack of) (?:self[- ]?)?confidence)\b/iu],
     ['company aversion', /अकेल[ेी]\s*(?:रहना|रहने)\s*पसंद|लोगों\s*से\s*मिलने\s*का\s*मन\s*न(?:हीं|ही)|\b(?:akel[ei] rehna pasand|prefer(?:s)? to be alone|avoid(?:s|ing)? company|aversion to company)\b/iu],
+    ['forsaken feeling', /सबने\s*(?:मुझे\s*)?(?:अकेला\s*)?छो[ड़ड]\u093c?\s*दिया|\b(?:feel(?:s|ing)? (?:forsaken|abandoned)|forsaken feeling|sabne (?:mujhe )?(?:akela )?chhod diya)\b/iu],
+    ['home sickness', /घर\s*की\s*याद\s*(?:आ|सता)|\b(?:ghar ki yaad (?:aa|sata)\w*|homesick(?:ness)?|miss(?:ing)? (?:my )?home)\b/iu],
+    ['remorse', /पछतावा|\b(?:pachhta(?:wa|va)|pachta(?:wa|va)|remorse(?:ful)?)\b/iu],
     ['dwells past disagreeable', /पुरानी\s*(?:बुरी|दुखद)\s*बातें\s*(?:सोच|याद)|\b(?:purani (?:buri|dukhi) baat\w* (?:soch|yaad)\w*|dwell\w* on (?:bad |unpleasant )?past events)\b/iu],
     ['offended easily', /बात\s*बात\s*(?:पर\s*)?बुरा\s*लग|जल्दी\s*बुरा\s*लग|\b(?:jaldi bura lag\w*|easily offended|offended easily)\b/iu],
     ['suspicious', /शक\s*(?:कर|हो|रह)|संदेह\s*कर|\b(?:shak kar\w*|shak ho\w*|suspicious|mistrustful)\b/iu],
@@ -267,10 +273,13 @@
     return words.length > 0 && words.length < 7 ? [...new Set(words)].join(' ') : '';
   }
   const mindQualifiers = [
-    ['dark', /अ[ंँ]धेर[ेा]([\s,]|$)|\b(?:andher[ae]|dark(?:ness)?)\b/iu],
-    ['alone', /अकेल[ेी]([\s,]|$)|\b(?:akel[ei]|alone)\b/iu],
-    ['crowd', /भीड़|भीड|\b(?:bheed|bhid|crowd\w*)\b/iu],
-    ['night', /रात|\b(?:raat|night)\b/iu]
+    ['dark', /अ[ंँ]धेर[ेा](?:\s|$)|\b(?:andher[ae]|dark(?:ness)?)\b/iu, ['fear','anxiety','weeping']],
+    ['alone', /अकेल[ेी](?:\s|$)|\b(?:akel[ei]|alone)\b/iu, ['fear','anxiety','sadness','weeping','irritability']],
+    ['crowd', /भी[ड़ड]|\b(?:bheed|bhid|crowd\w*)\b/iu, ['fear','anxiety']],
+    ['future', /भविष्य|आने\s*वाले\s*(?:समय|कल)|\b(?:bhavishya|future)\b/iu, ['anxiety']],
+    ['night', /रात|\b(?:raat|night)\b/iu, ['fear','anxiety','weeping']],
+    ['morning', /सुबह|\b(?:subah|morning)\b/iu, ['fear','anxiety','sadness','weeping','irritability']],
+    ['evening', /शाम|\b(?:shaam|sham|evening)\b/iu, ['fear','anxiety','sadness','weeping','irritability']]
   ];
   function chapterHits(text) {
     const absence = absenceVocabulary.filter(([, , pattern]) => pattern.test(text));
@@ -355,12 +364,12 @@
     const sentences = text.match(/[^.!?।॥;\n]+[?]?/gu) || [];
     const clauses = sentences.flatMap(sentence => {
       const parts = sentence.split(contrastBoundary);
-      return !uncertain.test(sentence) && parts.every(hasSymptom) ? parts : [sentence];
+      return !uncertain.test(sentence) && !emotionQuestion.test(sentence.trim()) && parts.every(hasSymptom) ? parts : [sentence];
     });
     for (const sentence of clauses.map(part => part.trim()).filter(Boolean)) {
       // A qualifier such as “and pressure” belongs to the preceding symptom.
       // Keep negated lists together so an uncertain negation cannot turn into an affirmed symptom.
-      if (unresolvedNegation(normalizePhrase(sentence)) || uncertain.test(sentence)) {
+      if (unresolvedNegation(normalizePhrase(sentence)) || uncertain.test(sentence) || emotionQuestion.test(sentence)) {
         excerpts.push(sentence);
         continue;
       }
@@ -380,7 +389,7 @@
 
   function rubricSearchContext(text) {
     text = normalizePhrase(text);
-    if (unresolvedNegation(text) || uncertain.test(text)) return {terms: '', chapter: ''};
+    if (unresolvedNegation(text) || uncertain.test(text) || emotionQuestion.test(text.trim())) return {terms: '', chapter: ''};
     const matches = detectedTerms(text);
     const location = findTerms(extremityLocations, text)[0];
     const regional = findTerms(regionalSymptoms, text);
@@ -398,10 +407,10 @@
     if (mind.length === 1) {
       if (regionalHits.length || head || cough || limbs) return {terms: '', chapter: ''};
       const [[query]] = mind;
-      const qualifier = ['fear', 'anxiety'].includes(query)
-        ? mindQualifiers.find(([, pattern]) => pattern.test(text))?.[0] : undefined;
-      return qualifier
-        ? {terms: query + ' ' + qualifier, chapter: 'Mind', broaderTerms: query}
+      const qualifiers = mindQualifiers.filter(([, pattern, appliesTo]) =>
+        appliesTo.includes(query) && pattern.test(text)).map(([term]) => term);
+      return qualifiers.length
+        ? {terms: [query, ...qualifiers].join(' '), chapter: 'Mind', broaderTerms: query}
         : {terms: query, chapter: 'Mind'};
     }
     const otherChapters = new Set(regionalHits.map(([chapter]) => chapter));
@@ -461,7 +470,9 @@
   }
 
   function repertorySearchQuery(input, chapter = '', broaderTerms) {
-    if (unresolvedNegation(normalizePhrase(input)) || uncertain.test(input)) return {query: '', chapter, needsReview: true};
+    if (unresolvedNegation(normalizePhrase(input)) || uncertain.test(input) || emotionQuestion.test(input.trim())) {
+      return {query: '', chapter, needsReview: true};
+    }
     if (chapter) return {query: input, chapter, broaderTerms};
     const phrase = rubricSearchContext(input);
     if (phrase.chapter) return {query: phrase.terms, chapter: phrase.chapter, broaderTerms: phrase.broaderTerms};
@@ -1141,7 +1152,8 @@
         const excerpts = allExcerpts.slice(-excerptLimit).flatMap(excerpt => {
           const original = rubricSearchContext(excerpt);
           const english = translatedExcerpts.get(excerpt);
-          if (original.terms || !english || uncertain.test(excerpt) || unresolvedNegation(normalizePhrase(excerpt))) {
+          if (original.terms || !english || uncertain.test(excerpt) || emotionQuestion.test(excerpt.trim()) ||
+              unresolvedNegation(normalizePhrase(excerpt))) {
             return {excerpt, ...original};
           }
           const translated = transcriptExcerpts(english).map(rubricSearchContext).filter(context => context.chapter);
