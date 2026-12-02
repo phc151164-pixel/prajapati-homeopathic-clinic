@@ -275,6 +275,24 @@ test('spoken feelings retain timing and context in Mind search and history', () 
   ]);
 });
 
+test('similar words for being alone keep distinct Mind searches', () => {
+  const {transcriptExcerpts, rubricSearchContext, reportedHistoryDraft} = require('../public/assets/smart-clinic.js');
+  const text = 'मुझे अकेले रहने से डर लगता है और मुझे लगता है सबने मेरा साथ छोड़ दिया।';
+  assert.deepEqual(transcriptExcerpts(text).map(rubricSearchContext), [
+    {terms:'fear of being alone', chapter:'Mind', broaderTerms:'fear'},
+    {terms:'forsaken feeling', chapter:'Mind'}
+  ]);
+  for (const phrase of ['अकेले रहना ही अच्छा लगता है', 'mujhe akele rehna achha lagta hai',
+    'मुझे किसी से मिलने का मन नहीं करता', 'kisi se milne ka mann nahi karta']) {
+    assert.deepEqual(rubricSearchContext(phrase), {terms:'company aversion', chapter:'Mind'}, phrase);
+  }
+  assert.deepEqual(rubricSearchContext('मुझे अकेले रहने से डर नहीं लगता'), {terms:'', chapter:''});
+  assert.deepEqual(rubricSearchContext('क्या आपको अकेले रहना अच्छा लगता है'), {terms:'', chapter:''});
+  assert.deepEqual(reportedHistoryDraft('Patient: मुझे किसी से मिलने का मन नहीं करता।'), [
+    {heading:'Patient-reported mood or stress',values:['मुझे किसी से मिलने का मन नहीं करता।']}
+  ]);
+});
+
 test('Hindi, Hinglish and English equivalents lead to the same historical search', () => {
   const {transcriptExcerpts, rubricSearchContext, repertorySearchQuery} = require('../public/assets/smart-clinic.js');
   for (const [chapter, terms, phrases] of [

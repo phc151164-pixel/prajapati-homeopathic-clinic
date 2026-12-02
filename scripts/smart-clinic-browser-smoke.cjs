@@ -627,6 +627,14 @@ const srv = http.createServer(async (req,res) => {
         await example.getByRole('button',{name:/^Extremities → CRACKS.* → Feet → heel · Kent/i}).first().waitFor();
         await example.getByRole('button',{name:/^Chest → SWELLING → Axillary glands · Kent/i}).first().waitFor();
         await example.getByRole('button',{name:/^Skin → CRACKS → deep, bloody · Kent/i}).first().waitFor();
+        await transcript.fill('मुझे अकेले रहने से डर लगता है। अकेले रहना अच्छा लगता है। सबने मेरा साथ छोड़ दिया।');
+        for (const [excerpt, label] of [
+          ['मुझे अकेले रहने से डर लगता है', /^Mind → FEAR.* → alone, of being/i],
+          ['अकेले रहना अच्छा लगता है', /^Mind → COMPANY aversion to · Kent/i],
+          ['सबने मेरा साथ छोड़ दिया', /^Mind → FORSAKEN feeling · Kent/i]
+        ]) {
+          await example.getByRole('row').filter({hasText:excerpt}).getByRole('button',{name:label}).first().waitFor();
+        }
         await mobile.getByLabel('Editable transcript preview').fill(
           'मुझे छींक आती है और कमर में दर्द है। अंधेरे से डर लगता है और ध्यान नहीं लगता। jaldi gussa aata hai. शायद मुझे घबराहट होती है। शाम को मेरा दिल भारी लगता है। मुझे घर की याद आती है।'
         );

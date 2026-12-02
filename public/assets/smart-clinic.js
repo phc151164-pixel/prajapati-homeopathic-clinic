@@ -188,8 +188,8 @@
     ['concentration difficult', /ध्यान\s*(?:न(?:हीं|ही)\s*लग|भटक|लगाने में (?:दिक्कत|मुश्किल))|एकाग्र\S*\s*(?:में (?:दिक्कत|कमी)|न(?:हीं|ही))|\b(?:dhya+n (?:nahi|nahin|nhi) lag\w*|dhya+n bhatak\w*|(?:difficulty|trouble) (?:with |in )?(?:concentrating|concentration|focusing)|(?:cannot|can't|can’t) (?:focus|concentrate))\b/iu],
     ['forgetful', /भूल\s*(?:जा|गया|गई)|भुलक्कड़|याद\s*(?:न(?:हीं|ही)\s*रह|दाश्त\s*कम[ज़ज]ोर)|\b(?:bhool ja\w*|bhul ja\w*|yaad (?:nahi|nahin|nhi) reh\w*|forget\w*|poor memory|weak memory)\b/iu],
     ['confidence want self', /आत्म[-\s]?विश्वास\s*(?:कम|की कमी|न(?:हीं|ही))|\b(?:atma\s*vishwas kam|self[- ]confidence (?:is )?low|(?:low|lack of) (?:self[- ]?)?confidence)\b/iu],
-    ['company aversion', /अकेल[ेी]\s*(?:रहना|रहने)\s*पसंद|लोगों\s*से\s*मिलने\s*का\s*मन\s*न(?:हीं|ही)|\b(?:akel[ei] rehna pasand|prefer(?:s)? to be alone|avoid(?:s|ing)? company|aversion to company)\b/iu],
-    ['forsaken feeling', /सबने\s*(?:मुझे\s*)?(?:अकेला\s*)?छो[ड़ड]\u093c?\s*दिया|\b(?:feel(?:s|ing)? (?:forsaken|abandoned)|forsaken feeling|sabne (?:mujhe )?(?:akela )?chhod diya)\b/iu],
+    ['company aversion', /अकेल[ेी]\s*(?:रहना|रहने)\s*(?:ही\s*)?(?:पसंद|अच्छा\s*लगत[ाी])|(?:लोगों|किसी)\s*से\s*मिलने\s*का\s*मन\s*न(?:हीं|ही)|\b(?:akel[ei] rehna (?:hi )?(?:pasand|(?:achha|accha|achchha) lagt[ai])|(?:kisi|logon) se milne ka man[n]? (?:nahi|nahin|nhi)|prefer(?:s)? to be alone|avoid(?:s|ing)? company|aversion to company)\b/iu],
+    ['forsaken feeling', /सबने\s*(?:मेरा\s*साथ\s*|मुझे\s*(?:अकेल[ाी]\s*)?|अकेल[ाी]\s*)?छो[ड़ड]\u093c?\s*दिया|\b(?:feel(?:s|ing)? (?:forsaken|abandoned)|forsaken feeling|sabne (?:mera saath |mujhe (?:akel[ai] )?|akel[ai] )?chho[dr] diya)\b/iu],
     ['home sickness', /घर\s*की\s*याद\s*(?:आ|सता)|\b(?:ghar ki yaad (?:aa|sata)\w*|homesick(?:ness)?|miss(?:ing)? (?:my )?home)\b/iu],
     ['remorse', /पछतावा|\b(?:pachhta(?:wa|va)|pachta(?:wa|va)|remorse(?:ful)?)\b/iu],
     ['dwells past disagreeable', /पुरानी\s*(?:बुरी|दुखद)\s*बातें\s*(?:सोच|याद)|\b(?:purani (?:buri|dukhi) baat\w* (?:soch|yaad)\w*|dwell\w* on (?:bad |unpleasant )?past events)\b/iu],
@@ -409,6 +409,10 @@
       const [[query]] = mind;
       const qualifiers = mindQualifiers.filter(([, pattern, appliesTo]) =>
         appliesTo.includes(query) && pattern.test(text)).map(([term]) => term);
+      if (query === 'fear' && /अकेल[ेी]\s*रहने\s*से|\b(?:akel[ei] rehne se|fear of being alone|afraid of being alone)\b/iu.test(text)) {
+        const details = qualifiers.filter(term => term !== 'alone');
+        return {terms: ['fear of being alone', ...details].join(' '), chapter: 'Mind', broaderTerms: 'fear'};
+      }
       return qualifiers.length
         ? {terms: [query, ...qualifiers].join(' '), chapter: 'Mind', broaderTerms: query}
         : {terms: query, chapter: 'Mind'};
