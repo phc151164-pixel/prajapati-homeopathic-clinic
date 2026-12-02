@@ -1,0 +1,416 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const deploy = require('../netlify/lib/deploy-context.cjs');
+deploy.context = 'dev';
+const {handler, enabled} = require('../netlify/handlers/smart-clinic.cjs');
+const {draftChart, medicineSections} = require('../public/assets/smart-clinic.js');
+const doctor = '11111111-1111-4111-8111-111111111111';
+const visit = '22222222-2222-4222-8222-222222222222';
+const origin = 'https://phc-preview.example';
+const event = (method, query = {}, body, headers = {}) => ({
+  httpMethod: method, rawUrl: origin + '/smart-clinic', queryStringParameters: query,
+  headers: {origin, cookie: '__Host-phc_access=synthetic', ...headers},
+  body: JSON.stringify(body)
+});
+
+
+
+test('case sheet recognizes explicit headings and preserves unclassified wording', () => {
+  assert.equal(draftChart('मुख्य शिकायत: Synthetic sample\nDuration: 2 days\nUnclassified text'),
+    'Chief complaint: Synthetic sample\nDuration: 2 days\nUnclassified text');
+  assert.equal(draftChart('Follow-up: keep wording unchanged'), 'Follow-up: keep wording unchanged');
+});
+
+
+
+test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes to the session', async t => {
+  const settings = {PHC_SMART_CLINIC_ENABLED: 'true', PHC_ENVIRONMENT: 'staging', PHC_DASHBOARD_ENABLED: 'true', CONTEXT: 'dev',
+    PHC_SUPABASE_AUTH_KEY: 'synthetic', PHC_SARVAM_API_KEY: 'synthetic-saaras', SUPABASE_URL: 'https://cefhdbqlzuxvnmktyxyk.supabase.co'};
+  const old = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  Object.assign(process.env, settings);
+  const requests = [];
+  let active = true;
+  let stale = false;
+  let progress;
+  let providerStatus = 200;
+  const digest = '1'.repeat(64);
+  t.mock.method(globalThis, 'fetch', async (raw, options) => {
+    const url = new URL(raw);
+    requests.push({url, options});
+    if (url.hostname === 'api.sarvam.ai' && url.pathname === '/speech-to-text') {
+      assert.equal(options.body.get('model'), 'saaras:v4');
+      assert.equal(options.body.get('language_code'), 'unknown');
+      assert.equal(options.body.get('mode'), 'translate');
+      if (providerStatus === 0) throw new DOMException('Internal timeout detail','TimeoutError');
+      return Response.json(providerStatus === 200 ? {transcript:'Synthetic English text'} :
+        {error:{code:'insufficient_quota_error',message:'Internal provider detail'}}, {status:providerStatus});
+    }
+    if (url.pathname === '/auth/v1/user') return Response.json({id: doctor});
+    if (url.pathname.endsWith('/phc_admin_accounts')) return Response.json(active ? [{user_id: doctor}] : []);
+    if (url.pathname.endsWith('/phc_kent_account_indexes')) {
+      assert.equal(url.searchParams.get('doctor_id'), 'eq.' + doctor);
+      return Response.json([{digest, part_count: 1, byte_count: 3}]);
+    }
+    if (url.pathname.endsWith('/phc_kent_index_parts')) {
+      assert.equal(url.searchParams.get('doctor_id'), 'eq.' + doctor);
+      assert.equal(url.searchParams.get('digest'), 'eq.' + digest);
+      assert.equal(url.searchParams.get('part'), 'eq.0');
+      return Response.json([{content: '\\x616263'}]);
+    }
+    if (url.pathname.endsWith('/phc_reference_progress')) {
+      if (options.method === 'PATCH') return Response.json(progress ? [progress] : []);
+      if (options.method === 'POST') progress = {...JSON.parse(options.body), last_opened: null};
+      return Response.json(progress ? [progress] : []);
+    }
+    if (url.pathname.endsWith('/phc_save_consultation_document')) {
+      if (stale) return Response.json({code: '40001', message: 'Internal detail'}, {status: 409});
+      return Response.json({visit_id: visit, version: 1});
+    }
+    throw Error('Unexpected provider request');
+  });
+  try {
+    assert.equal(enabled(), true);
+    process.env.CONTEXT = 'production';
+    assert.equal((await handler(event('GET', {section: 'library'}))).statusCode, 404);
+    process.env.CONTEXT = 'dev';
+    process.env.SUPABASE_URL = 'https://production.example';
+    assert.equal(enabled(), false);
+    process.env.SUPABASE_URL = settings.SUPABASE_URL;
+    assert.equal(requests.length, 0);
+
+    assert.equal((await handler(event('GET', {section: 'library'}, undefined, {cookie: ''}))).statusCode, 401);
+    active = false;
+    assert.equal((await handler(event('GET', {section: 'library'}))).statusCode, 401);
+    active = true;
+    assert.equal((await handler(event('POST', {}, {}, {origin: 'https://other.example'}))).statusCode, 403);
+
+    const index = await handler(event('GET', {section: 'kent-index', doctorId: visit}));
+    assert.equal(index.headers['Cache-Control'], 'no-store');
+    assert.deepEqual(JSON.parse(index.body), {index: {digest, part_count: 1, byte_count: 3}});
+    for (const query of [{digest, part: '1'}, {digest, part: '0&doctor_id=else'}, {digest: '2'.repeat(64), part: '0'}]) {
+      assert.equal((await handler(event('GET', {section: 'kent-index', ...query}))).statusCode, 400);
+    }
+    const part = await handler(event('GET', {section: 'kent-index', digest, part: '0', doctorId: visit}));
+    assert.equal(part.statusCode, 200);
+    assert.equal(JSON.parse(part.body).data, 'YWJj');
+    assert.equal((await handler(event('GET', {section: 'kent-index'}, undefined, {cookie: ''}))).statusCode, 401);
+    assert.equal((await handler(event('POST', {section: 'kent-index'}, {}))).statusCode, 405);
+
+    const audio = {consent:true, audio:'YWJj', mime:'audio/wav', language:'unknown', mode:'translate'};
+    const transcription = {section:'transcription'};
+    const status = {section:'saaras-status'};
+    assert.equal((await handler(event('GET',status,undefined,{cookie:''}))).statusCode,401);
+    assert.deepEqual(JSON.parse((await handler(event('GET',status))).body),{configured:true});
+    delete process.env.PHC_SARVAM_API_KEY;
+    assert.deepEqual(JSON.parse((await handler(event('GET',status))).body),{configured:false});
+    process.env.PHC_SARVAM_API_KEY = settings.PHC_SARVAM_API_KEY;
+    assert.equal((await handler(event('POST',transcription,{...audio,mode:'invalid'}))).statusCode,400);
+    assert.equal((await handler(event('POST',transcription,{...audio,consent:false}))).statusCode,400);
+    assert.equal(requests.filter(request => request.url.hostname === 'api.sarvam.ai').length,0);
+    assert.deepEqual(JSON.parse((await handler(event('POST',transcription,audio))).body),{text:'Synthetic English text'});
+    providerStatus = 429;
+    assert.deepEqual(JSON.parse((await handler(event('POST',transcription,audio))).body),
+      {error:'The Sarvam account has insufficient credits.'});
+    providerStatus = 0;
+    assert.deepEqual(JSON.parse((await handler(event('POST',transcription,audio))).body),
+      {error:'Saaras took too long to respond.'});
+
+    const consultation = {action: 'consultation', visitId: visit, version: 0, consent: false,
+      reviewed: false, history: 'Synthetic only', observations: '', follow_up: '', actor: visit};
+    assert.equal((await handler(event('POST', {}, consultation))).statusCode, 400);
+    assert.equal((await handler(event('POST', {}, {...consultation, consent: true}))).statusCode, 200);
+    assert.equal(JSON.parse(requests.at(-1).options.body).p_actor, doctor);
+    stale = true;
+    const conflict = await handler(event('POST', {}, {...consultation, consent: true}));
+    assert.equal(conflict.statusCode, 409);
+    assert.doesNotMatch(conflict.body, /Internal detail/);
+
+    const save = await handler(event('POST', {}, {action: 'progress', bookId: 'kent-rubric-pressing-cough',
+      bookmarked: true, note: 'Private synthetic note', doctorId: visit}));
+    assert.equal(save.statusCode, 200);
+    assert.equal(progress.doctor_id, doctor);
+    assert.equal(save.headers['Cache-Control'], 'no-store');
+    const library = await handler(event('GET', {section: 'library', doctorId: visit}));
+    assert.deepEqual(Object.keys(JSON.parse(library.body)).sort(), ['boericke', 'progress', 'repertory']);
+    assert.equal(requests.at(-1).url.searchParams.get('doctor_id'), 'eq.' + doctor);
+    assert.equal((await handler(event('POST', {}, {action: 'progress', bookId: 'kent-rubric-pressing-cough',
+      bookmarked: true, note: 'Historical study'}))).statusCode, 200);
+    assert.equal((await handler(event('POST', {}, {action: 'progress', bookId: 'unknown-rubric',
+      bookmarked: true, note: ''}))).statusCode, 400);
+  } finally {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('Saaras chunk boundaries prefer a pause and keep every sample within the request limit', () => {
+  const {saarasChunkEnd} = require('../public/assets/smart-clinic.js');
+  const samples = new Float32Array(30 * 16000).fill(.2);
+  assert.equal(saarasChunkEnd(samples,0),25 * 16000);
+  samples.fill(0,24 * 16000,24.2 * 16000);
+  const split = saarasChunkEnd(samples,0);
+  assert.ok(split > 24 * 16000 && split < 24.2 * 16000);
+  assert.equal(saarasChunkEnd(samples,split),samples.length);
+  assert.equal(saarasChunkEnd(samples.subarray(0,30),0),30);
+});
+
+test('medicine view separates source headings and preserves continuation text', () => {
+  assert.deepEqual(medicineSections('Historical introduction\nMind.––First line\nSecond line\nHead.—Another section'), [
+    {heading: 'Overview', text: 'Historical introduction'},
+    {heading: 'Mind', text: 'First line\nSecond line'},
+    {heading: 'Head', text: 'Another section'}
+  ]);
+});
+
+
+test('independent transcript complaints search different chapters and linked wording stays together', () => {
+  const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const contexts = text => transcriptExcerpts(text).map(rubricSearchContext);
+  for (const input of [
+    'सिर में दर्द है और खाँसी भी है।',
+    'seer mein dard hai or cough bhi hai',
+    'sar dard hai aur khansi bhi hai',
+    'I have a headache and a cough.',
+    'Headache, cough',
+    'सर्दी होने पर सिर में बहुत दर्द रहता है और खाँसी चलती है।',
+    'abhi kabhi sardhi hoti hain toh sir mein bahut dard rehta hai aur khasi chalti hai',
+  ]) {
+    assert.deepEqual(contexts(input), [
+      {terms: 'head pain', chapter: 'Head'}, {terms: 'cough', chapter: 'Cough'},
+    ]);
+  }
+  assert.deepEqual(contexts('खाँसी के समय सिर में दर्द और दबाव'), [
+    {terms:'head pain cough pressing', chapter:'Head'},
+  ]);
+  assert.deepEqual(contexts('headache when I cough'), [{terms:'head pain cough', chapter:'Head'}]);
+  for (const input of ['No headache and cough', 'headache or cough', 'sar dard khansi']) {
+    assert.deepEqual(contexts(input), [{terms:'', chapter:''}]);
+  }
+});
+
+
+test('Head, Cough and Extremities are separate in a mixed consultation transcript', () => {
+  const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const contexts = text => transcriptExcerpts(text).map(rubricSearchContext);
+  assert.deepEqual(contexts('माथे में दर्द है, रात में सूखी खाँसी है और दाहिने घुटने में दर्द है।'), [
+    {chapter:'Head', terms:'head pain forehead'},
+    {chapter:'Cough', terms:'cough dry night', broaderTerms:'cough dry'},
+    {chapter:'Extremities', terms:'pain knee right', broaderTerms:'pain knee'}
+  ]);
+  assert.deepEqual(contexts('sir mein dard hai aur khansi hai aur haath sunn hai'), [
+    {chapter:'Head', terms:'head pain'},
+    {chapter:'Cough', terms:'cough'},
+    {chapter:'Extremities', terms:'numbness hand'}
+  ]);
+  assert.deepEqual(contexts('Headache, wet cough and swelling in the left ankle'), [
+    {chapter:'Head', terms:'head pain'},
+    {chapter:'Cough', terms:'cough loose'},
+    {chapter:'Extremities', terms:'swelling ankle left', broaderTerms:'swelling ankle'}
+  ]);
+  assert.deepEqual(contexts('घुटने में दर्द नहीं है।'), [{chapter:'', terms:''}]);
+});
+
+
+test('transcript search separates additional Kent chapters and keeps unclear excerpts reviewable', () => {
+  const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const contexts = text => transcriptExcerpts(text).map(rubricSearchContext);
+  assert.deepEqual(contexts('मुझे छींक आती है और कमर में दर्द है। गले में खराश है।'), [
+    {terms:'sneezing', chapter:'Nose'}, {terms:'pain lumbar', chapter:'Back'},
+    {terms:'pain', chapter:'Throat'},
+  ]);
+  assert.deepEqual(contexts('itchy skin and trouble sleeping'), [
+    {terms:'itching', chapter:'Skin'}, {terms:'sleeplessness', chapter:'Sleep'},
+  ]);
+  assert.deepEqual(contexts('My tongue is cracked.'), [{terms:'tongue cracked',chapter:''}]);
+  for (const text of ['Is there sneezing?', 'maybe a cough', 'छींक नहीं आती', 'Duration two days']) {
+    assert.deepEqual(contexts(text), [{terms:'', chapter:''}]);
+  }
+});
+
+test('Hindi and Hinglish Mind excerpts use English Kent headings independently', () => {
+  const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const contexts = text => transcriptExcerpts(text).map(rubricSearchContext);
+  const hindi = 'अंधेरे से डर लगता है, जल्दी गुस्सा आता है और ध्यान नहीं लगता। उदासी रहती है और रोना आता है।';
+  assert.deepEqual(contexts(hindi), [
+    {terms:'fear dark', chapter:'Mind', broaderTerms:'fear'},
+    {terms:'anger', chapter:'Mind'},
+    {terms:'concentration difficult', chapter:'Mind'},
+    {terms:'sadness', chapter:'Mind'},
+    {terms:'weeping', chapter:'Mind'}
+  ]);
+  assert.deepEqual(contexts('raat ko ghabrahat hoti hai aur bechaini rehti hai aur sar mein dard hai'), [
+    {terms:'anxiety night', chapter:'Mind', broaderTerms:'anxiety'},
+    {terms:'restlessness', chapter:'Mind'},
+    {terms:'head pain', chapter:'Head'}
+  ]);
+  assert.deepEqual(contexts('याद नहीं रहता और उदासीन रहता हूँ।'), [
+    {terms:'forgetful', chapter:'Mind'}, {terms:'indifference', chapter:'Mind'}
+  ]);
+  for (const text of ['डर नहीं लगता', 'शायद गुस्सा आता है', 'Do you feel anxious?', 'गुस्सा डर',
+    'ध्यान नहीं लगता और खाँसी नहीं है']) {
+    assert.deepEqual(contexts(text), [{terms:'',chapter:''}]);
+  }
+});
+
+test('spoken feelings retain timing and context in Mind search and history', () => {
+  const {transcriptExcerpts, rubricSearchContext, reportedHistoryDraft} = require('../public/assets/smart-clinic.js');
+  const text = 'शाम को मेरा दिल भारी लगता है और मुझे घर की याद आती है। भविष्‍य की फ़िक्र रहती है।';
+  assert.deepEqual(transcriptExcerpts(text).map(rubricSearchContext), [
+    {chapter:'Mind',terms:'sadness evening',broaderTerms:'sadness'},
+    {chapter:'Mind',terms:'home sickness'},
+    {chapter:'Mind',terms:'anxiety future',broaderTerms:'anxiety'}
+  ]);
+  assert.deepEqual(rubricSearchContext('mera dil bhari hai'),{chapter:'Mind',terms:'sadness'});
+  assert.deepEqual(rubricSearchContext('अकेले में रो पड़ती हूँ'),{chapter:'Mind',terms:'weeping alone',broaderTerms:'weeping'});
+  assert.deepEqual(rubricSearchContext('सबने मुझे अकेला छोड़ दिया'),{chapter:'Mind',terms:'forsaken feeling'});
+  assert.deepEqual(rubricSearchContext('मुझे अब पछतावा नहीं होता'),{chapter:'',terms:''});
+  assert.equal(rubricSearchContext('क्या आपको डर और घबराहट होती है').terms,'');
+  assert.equal(transcriptExcerpts('क्या आपको डर और घबराहट होती है').length,1);
+  assert.deepEqual(reportedHistoryDraft('Doctor: क्या डर लगता है?\nPatient: मेरा दिल भारी लगता है।'), [
+    {heading:'Patient-reported mood or stress',values:['मेरा दिल भारी लगता है।']}
+  ]);
+});
+
+test('similar words for being alone keep distinct Mind searches', () => {
+  const {transcriptExcerpts, rubricSearchContext, reportedHistoryDraft} = require('../public/assets/smart-clinic.js');
+  const text = 'मुझे अकेले रहने से डर लगता है और मुझे लगता है सबने मेरा साथ छोड़ दिया।';
+  assert.deepEqual(transcriptExcerpts(text).map(rubricSearchContext), [
+    {terms:'fear of being alone', chapter:'Mind', broaderTerms:'fear'},
+    {terms:'forsaken feeling', chapter:'Mind'}
+  ]);
+  for (const phrase of ['अकेले रहना ही अच्छा लगता है', 'mujhe akele rehna achha lagta hai',
+    'मुझे किसी से मिलने का मन नहीं करता', 'kisi se milne ka mann nahi karta']) {
+    assert.deepEqual(rubricSearchContext(phrase), {terms:'company aversion', chapter:'Mind'}, phrase);
+  }
+  assert.deepEqual(rubricSearchContext('मुझे अकेले रहने से डर नहीं लगता'), {terms:'', chapter:''});
+  assert.deepEqual(rubricSearchContext('क्या आपको अकेले रहना अच्छा लगता है'), {terms:'', chapter:''});
+  assert.deepEqual(reportedHistoryDraft('Patient: मुझे किसी से मिलने का मन नहीं करता।'), [
+    {heading:'Patient-reported mood or stress',values:['मुझे किसी से मिलने का मन नहीं करता।']}
+  ]);
+});
+
+test('Hindi, Hinglish and English equivalents lead to the same historical search', () => {
+  const {transcriptExcerpts, rubricSearchContext, repertorySearchQuery} = require('../public/assets/smart-clinic.js');
+  for (const [chapter, terms, phrases] of [
+    ['Head','head pain',['सिरदर्द','sar ka dard','headache']],
+    ['Nose','coryza',['ज़ुकाम','jukam','cold in the head']],
+    ['Nose','obstruction',['नाक बन्द है','naak jam hai','stuffy nose']],
+    ['Chill','chilliness',['ठंड लगती है','thand lagti hai','feeling cold']],
+    ['Stomach','nausea',['उल्टी जैसा लगता है','ji michal raha hai','feel like vomiting']],
+    ['Stomach','thirstless',['प्यास नहीं लगती','pyaas nahi lagti','no thirst']],
+    ['Stomach','appetite wanting',['भूख नहीं लगती','bhook nahi lagti','loss of appetite']],
+    ['Sleep','sleeplessness',['नींद नहीं आती','neend nahi aati','can’t sleep']],
+    ['Chest','palpitation',['दिल तेज़ धड़कता है','dil tez dhadakta hai','racing heart']]
+  ]) {
+    for (const phrase of phrases) {
+      assert.deepEqual(rubricSearchContext(phrase), {chapter,terms},phrase);
+      assert.equal(repertorySearchQuery(phrase).query,terms,phrase);
+      assert.equal(repertorySearchQuery(phrase).chapter,chapter,phrase);
+    }
+  }
+  assert.deepEqual(transcriptExcerpts('नींद नहीं आती, साथ ही नाक बंद है').map(rubricSearchContext), [
+    {chapter:'Sleep',terms:'sleeplessness'}, {chapter:'Nose',terms:'obstruction'}
+  ]);
+  assert.deepEqual(transcriptExcerpts('खाँसी नहीं है लेकिन सिरदर्द है।').map(rubricSearchContext), [
+    {chapter:'',terms:''}, {chapter:'Head',terms:'head pain'}
+  ]);
+  for (const phrase of ['खाँसी नहीं है','सर्दी है','mujhe sardi hai','cold','doesn’t have a cough','शायद चक्कर']) {
+    assert.equal(rubricSearchContext(phrase).terms,'',phrase);
+    assert.equal(repertorySearchQuery(phrase).needsReview,true,phrase);
+  }
+  assert.equal(repertorySearchQuery('head pain pressing coughing').query,'head pain pressing coughing');
+});
+
+test('translation chunks cover the original text and the sample complaints stay separate', () => {
+  const {translationParts, transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const source = 'सिर में दर्द है और बगल में एक गिठान है। पसीना बहुत कम आता है और मेरी एड़ियाँ फटती हैं और इसके साथ में खून निकलता है एड़ियों से।';
+  assert.equal(translationParts(source).join(' '),source);
+  const long = 'यह वाक्य '.repeat(100).trim();
+  assert.equal(translationParts(long).join(' '), long);
+  assert.ok(translationParts(long).every(part => part.length <= 320));
+  assert.deepEqual(transcriptExcerpts(source).map(rubricSearchContext), [
+    {chapter:'Head',terms:'head pain'}, {chapter:'Chest',terms:'swelling axillary glands',relatedOnly:true},
+    {chapter:'Perspiration',terms:'scanty sweat'}, {chapter:'Extremities',terms:'cracks feet heel'},
+    {chapter:'Skin',terms:'cracks bloody',relatedOnly:true}
+  ]);
+});
+
+test('dictionary-checked symptom variants preserve the meaning and anatomical context', () => {
+  const {rubricSearchContext, kentPathQuery} = require('../public/assets/smart-clinic.js');
+  for (const [phrase, chapter, terms] of [
+    ['खाने के बाद डकार आती है', 'Stomach', 'eructations'],
+    ['I keep getting hiccups', 'Stomach', 'hiccough'],
+    ['आवाज़ भर्रा जाती है', 'Larynx and Trachea', 'hoarseness'],
+    ['पैर में सनसनाहट है', 'Extremities', 'tingling leg'],
+    ['कनपटी में दर्द है', 'Head', 'head pain temples']
+  ]) assert.deepEqual(rubricSearchContext(phrase), {chapter, terms}, phrase);
+  assert.equal(rubricSearchContext('डकार नहीं आती').chapter, '');
+  assert.deepEqual(rubricSearchContext('रात में हिचकी आती है'),
+    {chapter:'Stomach',terms:'hiccough night',broaderTerms:'hiccough'});
+  assert.equal(rubricSearchContext('बगल').chapter, '');
+  const branch = 'Chest → PAIN → stitching → Clavicle → under → extending deeply → to scapula → sternum';
+  assert.equal(kentPathQuery(branch).path.length, 7);
+  assert.equal(kentPathQuery('Chest → PAIN →'), null);
+});
+
+test('live history captures nine sections and skips questions and clinician turns', () => {
+  const {reportedHistoryDraft, mergeReportedHistory} = require('../public/assets/smart-clinic.js');
+  const transcript = [
+    'Doctor: क्या दवा लेते हैं? You should try this medicine.',
+    'Patient: मुझे तीन दिन से सिर में दर्द है। चलने पर दर्द बढ़ता है और आराम करने से कम हो जाता है। साथ में मतली भी होती है।',
+    'Doctor: क्या परिवार में कोई बीमारी है?',
+    'Patient: मेरी नींद कम है। मुझे तनाव रहता है। मेरे पिता को मधुमेह है। मैं दवा लेता हूँ और मुझे पेनिसिलिन से एलर्जी है।'
+  ].join('\n');
+  const sections = reportedHistoryDraft(transcript);
+  assert.equal(sections.length, 9);
+  const draft = mergeReportedHistory('Chief complaint:\nMy note stays', sections,3000);
+  assert.match(draft.text,/^Chief complaint: मुझे तीन दिन से सिर में दर्द है।\nMy note stays/);
+  assert.match(draft.text,/Onset and duration: मुझे तीन दिन से सिर में दर्द है।/);
+  assert.match(draft.text,/Accompanying symptoms: साथ में मतली भी होती है।/);
+  assert.match(draft.text,/Current medicines and allergies:.*पेनिसिलिन/);
+  assert.doesNotMatch(draft.text,/क्या|should try/);
+  assert.deepEqual(mergeReportedHistory(draft.text,sections,3000),draft);
+  assert.equal(mergeReportedHistory('My note stays',sections,20).truncated,true);
+  assert.deepEqual(reportedHistoryDraft('I recommend this medicine.\nDo you feel thirsty?'),[]);
+  assert.deepEqual(reportedHistoryDraft('कब से है?\nतीन दिन से'),[
+    {heading:'Onset and duration',values:['तीन दिन से']}
+  ]);
+  assert.deepEqual(reportedHistoryDraft('मुझे नींद नहीं आती।').map(({heading}) => heading),
+    ['Chief complaint', 'Sleep, appetite and thirst']);
+  assert.doesNotMatch(mergeReportedHistory('',reportedHistoryDraft('मुझे सिर में दर्द नहीं है।'),3000).text,/Chief complaint/);
+});
+
+test('structured case records preserve labelled facts and unlabelled source wording', () => {
+  const {caseRecordSections} = require('../public/assets/smart-clinic.js');
+  const record = Object.fromEntries(caseRecordSections(
+    'Notes in Hinglish\nमुख्य शिकायत: रात में खाँसी\nअवधि: 2 days\n\nChief complaint: डर\nInvestigations or lab results:\n',
+    'Clinician entered observation', 'Follow-up date discussed'
+  ).map(({label, value}) => [label, value]));
+  assert.equal(record['Chief complaint'], 'रात में खाँसी\nडर');
+  assert.equal(record.Duration, '2 days');
+  assert.equal(record['Unlabelled source notes'], 'Notes in Hinglish');
+  assert.equal(record['Investigations or lab results'], '');
+  assert.equal(record['Clinician observations'], 'Clinician entered observation');
+  assert.equal(record['Clinician follow-up plan'], 'Follow-up date discussed');
+});
+
+test('historical totals sort by distinct rubric coverage and verified grades within each edition', () => {
+  const {historicalGradeTotals} = require('../public/assets/smart-clinic.js');
+  const kent = (id, medicines) => ({id, source: 'Kent', edition: 'Kent scan', medicines});
+  const first = kent('a', [{name:'Alpha',grade:3}, {name:'alpha',grade:3},
+    {name:'Beta',grade:null}, {name:'Gamma',grade:1}, {name:'Gamma',grade:2}, {name:'Zeta',grade:3}]);
+  const second = kent('b', [{name:'Alpha',grade:2}, {name:'Beta',grade:1}]);
+  const other = {id:'a',source:'Boericke',edition:'Boericke scan',medicines:[{name:'Alpha',grade:1}]};
+  assert.deepEqual(historicalGradeTotals([first, second, first, other]), [
+    {source:'Kent',edition:'Kent scan',selected:2,rows:[
+      {name:'Alpha',matched:2,graded:2,total:5}, {name:'Beta',matched:2,graded:1,total:1},
+      {name:'Zeta',matched:1,graded:1,total:3},
+      {name:'Gamma',matched:1,graded:0,total:0}
+    ]},
+    {source:'Boericke',edition:'Boericke scan',selected:1,rows:[{name:'Alpha',matched:1,graded:1,total:1}]}
+  ]);
+});
