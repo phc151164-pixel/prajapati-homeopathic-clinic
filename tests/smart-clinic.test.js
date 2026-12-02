@@ -302,6 +302,24 @@ test('translation chunks cover the original text and the sample complaints stay 
   ]);
 });
 
+test('dictionary-checked symptom variants preserve the meaning and anatomical context', () => {
+  const {rubricSearchContext, kentPathQuery} = require('../public/assets/smart-clinic.js');
+  for (const [phrase, chapter, terms] of [
+    ['खाने के बाद डकार आती है', 'Stomach', 'eructations'],
+    ['I keep getting hiccups', 'Stomach', 'hiccough'],
+    ['आवाज़ भर्रा जाती है', 'Larynx and Trachea', 'hoarseness'],
+    ['पैर में सनसनाहट है', 'Extremities', 'tingling leg'],
+    ['कनपटी में दर्द है', 'Head', 'head pain temples']
+  ]) assert.deepEqual(rubricSearchContext(phrase), {chapter, terms}, phrase);
+  assert.equal(rubricSearchContext('डकार नहीं आती').chapter, '');
+  assert.deepEqual(rubricSearchContext('रात में हिचकी आती है'),
+    {chapter:'Stomach',terms:'hiccough night',broaderTerms:'hiccough'});
+  assert.equal(rubricSearchContext('बगल').chapter, '');
+  const branch = 'Chest → PAIN → stitching → Clavicle → under → extending deeply → to scapula → sternum';
+  assert.equal(kentPathQuery(branch).path.length, 7);
+  assert.equal(kentPathQuery('Chest → PAIN →'), null);
+});
+
 test('structured case records preserve labelled facts and unlabelled source wording', () => {
   const {caseRecordSections} = require('../public/assets/smart-clinic.js');
   const record = Object.fromEntries(caseRecordSections(

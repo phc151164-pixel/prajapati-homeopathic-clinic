@@ -562,6 +562,16 @@ const srv = http.createServer(async (req,res) => {
         await mobile.getByRole('button',{name:'Next rubrics',exact:true}).click();
         await mobile.getByText('Nose · rubrics 41–80 of 1375',{exact:true}).waitFor();
         await chapters.selectOption('');
+        await mobile.getByLabel('Search historical rubrics').fill('डकार आती है');
+        await mobile.getByText('English lookup: Stomach → eructations',{exact:true}).waitFor();
+        await mobile.getByRole('button',{name:/^Add Stomach → ERUCTATIONS \(Kent\)$/i}).waitFor();
+        const deepBranch = 'Chest → PAIN → stitching → Clavicle → under → extending deeply → to scapula';
+        const leaf = deepBranch + ' → sternum';
+        await mobile.getByLabel('Search historical rubrics').fill(deepBranch);
+        const deepResult = mobile.getByRole('button',{name:'Add ' + leaf + ' (Kent)',exact:true});
+        await deepResult.waitFor();
+        await deepResult.locator('..').getByRole('button',{name:'Read rubric',exact:true}).click();
+        await deepResult.locator('..').getByText('PDF page 2515',{exact:true}).first().waitFor();
         await mobile.getByLabel('Search historical rubrics').fill('नाक बन्द है');
         await mobile.getByText('English lookup: Nose → obstruction',{exact:true}).waitFor();
         await mobile.getByRole('button',{name:/^Add Nose → OBSTRUCTION \(Kent\)$/i}).waitFor();

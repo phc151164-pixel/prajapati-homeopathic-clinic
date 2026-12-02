@@ -121,6 +121,8 @@
     ['Throat', 'pain', /गल[ेा]\s*(?:में\s*)?(?:दर्द|खराश)|\b(?:sore throat|throat pain|gale (?:mein |me )?(?:dard|kharash))\b/iu],
     ['External Throat', 'swelling', /गर्दन\s*(?:में\s*|की\s*)?सूजन|\b(?:neck swelling|swollen neck|gardan (?:mein |me )?sujan)\b/iu],
     ['Stomach', 'nausea', /मतली|जी\s*मिचल|उल्?टी\s*(?:जैसा|की इच्छा|आने जैसा)|\b(?:matli|j[ie]+ michal\w*|nausea|nauseous|queasy|feel like vomiting)\b/iu],
+    ['Stomach', 'hiccough', /हिचक[ीि](?:याँ|यां|यों)?|\b(?:hichki|hichkiyan|hiccu(?:p|ps|pping)|hiccoughs?)\b/iu],
+    ['Stomach', 'eructations', /डकार|\b(?:dakaar|dakar|belch\w*|burp\w*|eructations?)\b/iu],
     ['Stomach', 'vomiting', /उल्?टी(?!\s*(?:जैसा|की इच्छा|आने जैसा))|\b(?:ulti|vomit(?:ed|ing|s)?|throw(?:ing)? up|threw up)\b/iu],
     ['Stomach', 'thirst', /प्यास|प्‍यास|\b(?:pyaas|pyas|thirsty|thirst)\b/iu],
     ['Abdomen', 'pain', /पेट\s*(?:में\s*)?दर्द|\b(?:abdominal pain|belly pain|stomachache|pet (?:mein |me )?dard)\b/iu],
@@ -134,7 +136,7 @@
     ['Urine', 'bloody', /पेशाब\s*में\s*खून|\b(?:blood in (?:the )?urine|bloody urine|peshab mein khoon)\b/iu],
     ['Genitalia Male', 'pain testes', /अंडकोष\s*(?:में\s*)?दर्द|\b(?:testicular pain|testicle pain)\b/iu],
     ['Genitalia Female', 'menses painful', /पीरियड\s*(?:में\s*|का\s*)?दर्द|दर्दनाक\s*माहवारी|\b(?:painful periods|menstrual cramps|period pain)\b/iu],
-    ['Larynx and Trachea', 'hoarseness', /आवा[ज़ज]\s*(?:बैठ|भारी)|\b(?:hoarse(?:ness)?|awaz baith\w*)\b/iu],
+    ['Larynx and Trachea', 'hoarseness', /आवा[ज़ज]\u093c?\s*(?:बैठ|भारी|भर्रा)|गल[ाे]\s*(?:बैठ|भर्रा)|\b(?:hoarse(?:ness)?|a?awaz baith\w*|gala baith\w*|raspy voice)\b/iu],
     ['Respiration', 'difficult', /साँस\s*फूल|सांस\s*फूल|साँस\s*लेने\s*में\s*दिक्कत|\b(?:shortness of breath|difficulty breathing|saans phool\w*)\b/iu],
     ['Expectoration', 'bloody', /बलगम\s*में\s*खून|\b(?:blood in (?:the )?phlegm|bloody sputum|balgam mein khoon)\b/iu],
     ['Chest', 'pain', /(?:सीने|छाती)\s*(?:में\s*)?(?:दर्द|पीड़ा)|\b(?:chest pain|(?:seene|chha?ati) (?:mein |me )?dard)\b/iu],
@@ -208,14 +210,14 @@
     [/दर्द|पीड़ा|\b(?:dard|pain(?:ful)?|ache[sd]?|aching|hurts?)\b/iu, 'pain'],
     [/सूजन|सुजन|\b(?:sujan|soojan|swelling|swollen)\b/iu, 'swelling'],
     [/सुन्न|\b(?:sunn|numb(?:ness)?)\b/iu, 'numbness'],
-    [/झनझन|झुनझुन|\b(?:jhanjhan\w*|tingl\w*)\b/iu, 'tingling'],
-    [/अकड़|अकड|जकड़|\b(?:akad\w*|jakad\w*|stiff(?:ness)?)\b/iu, 'stiffness'],
+    [/झनझन|झुनझुन|सनसनाहट|सुइ[यँं]+\s*(?:सी\s*)?चुभ|\b(?:jhanjhan\w*|jhunjhun\w*|tingl\w*|pins and needles)\b/iu, 'tingling'],
+    [/अक[ड़ड]|जक[ड़ड]|\b(?:akad\w*|jakad\w*|stiff(?:ness)?)\b/iu, 'stiffness'],
     [/ऐंठन|मरोड़|\b(?:ainthan|cramp(?:s|ing)?)\b/iu, 'cramping'],
     [/कमज़ोरी|कमजोरी|\b(?:kamzori|kamjori|weak(?:ness)?)\b/iu, 'weakness']
   ];
   const headLocations = [
     [/माथ[ाे]|\b(?:math[ae]|maath[ae]|forehead)\b/iu, 'forehead'],
-    [/कनपटी|\b(?:kanpati|temples?)\b/iu, 'temples'],
+    [/कनपट[ीि]|कान\s*के\s*आगे|\b(?:kanpa[rt]i|temples?)\b/iu, 'temples'],
     [/स[िे]र\s+के\s+पीछे|\b(?:back of (?:the )?head|(?:sir|sar) ke (?:peechhe|piche)|occiput)\b/iu, 'occiput'],
   ];
   const coughQualifiers = [
@@ -336,6 +338,9 @@
       const [[chapter, query]] = regionalHits;
       if (query === 'cracks bloody') return {terms: query, chapter, relatedOnly: true};
       if (query === 'swelling axillary glands') return {terms: query, chapter, relatedOnly: true};
+      if (['hiccough', 'eructations'].includes(query) && /रात|\b(?:raat|night)\b/iu.test(text)) {
+        return {terms: query + ' night', chapter, broaderTerms: query};
+      }
       return {terms: query, chapter};
     }
     if (regionalHits.length > 1) return {terms: '', chapter: ''};
@@ -369,6 +374,12 @@
     if (phrase.chapter) return {query: phrase.terms, chapter: phrase.chapter, broaderTerms: phrase.broaderTerms};
     const needsReview = !phrase.terms && (/\p{Script=Devanagari}/u.test(input) || ambiguousCold.test(input));
     return {query: needsReview ? '' : input, chapter, needsReview};
+  }
+
+  function kentPathQuery(input) {
+    if (!input.includes('→')) return null;
+    const [chapter, ...path] = input.split('→').map(part => part.trim());
+    return chapter && path.every(Boolean) ? {chapter, path} : null;
   }
 
   function medicineSections(text) {
@@ -438,7 +449,7 @@
 
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
-      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery, translationParts};
+      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery, translationParts, kentPathQuery};
     return;
   }
 
@@ -487,7 +498,7 @@
   function openKent() {
     if (!kentAccount || !window.DecompressionStream || !window.indexedDB || !window.Worker) return Promise.resolve();
     if (kentReady) return kentReady;
-    const worker = new Worker('/assets/kent-index-worker.js?v=7');
+    const worker = new Worker('/assets/kent-index-worker.js?v=8');
     kentWorker = worker;
     worker.onmessage = ({data}) => {
       const pending = kentPending.get(data.id);
@@ -2269,9 +2280,10 @@
       const request = ++version;
       const raw = input.value.trim();
       const pickedChapter = chapterPicker.value;
-      const browsing = !raw && Boolean(pickedChapter);
-      const lookupQuery = repertorySearchQuery(raw, reviewChapter, reviewBroaderTerms);
-      const chapter = pickedChapter || lookupQuery.chapter;
+      const branch = kentPathQuery(raw);
+      const browsing = Boolean(branch) || (!raw && Boolean(pickedChapter));
+      const lookupQuery = branch ? {query: ''} : repertorySearchQuery(raw, reviewChapter, reviewBroaderTerms);
+      const chapter = branch?.chapter || pickedChapter || lookupQuery.chapter;
       const {query, needsReview} = lookupQuery;
       pager.hidden = true;
       results.replaceChildren();
@@ -2287,7 +2299,12 @@
       try {
         let lookup;
         if (browsing) {
-          const batch = await kentRequest('browse', {chapter, offset: browseOffset});
+          await openKent();
+          if (!kentCount) {
+            results.replaceChildren(node('li', kentIndexHint(chapter)));
+            return;
+          }
+          const batch = await kentRequest('browse', {chapter, path: branch?.path, offset: browseOffset});
           lookup = {...batch, matches: batch.matches.map(kentRubric), fullKent: true};
         } else {
           [lookup] = await historicalMatches(entries, [{query, chapter,
@@ -2325,6 +2342,15 @@
               }
             });
             item.append(read);
+            if (!branch || normalize(entry.label) !== normalize(raw)) {
+              item.append(action('Browse this rubric branch', () => {
+                chapterPicker.value = entry.chapter;
+                input.value = entry.label;
+                browseOffset = 0;
+                clearTimeout(searchTimer);
+                void renderResults();
+              }));
+            }
           }
           results.append(item);
         }
@@ -2333,7 +2359,7 @@
           ? kentIndexHint(chapter, options.sources)
           : 'No matching rubrics in the current index.'));
         if (browsing && total) {
-          results.prepend(node('li', chapter + ' · rubrics ' + (browseOffset + 1) + '–' +
+          results.prepend(node('li', (branch ? raw : chapter) + ' · rubrics ' + (browseOffset + 1) + '–' +
             (browseOffset + matches.length) + ' of ' + total));
           pager.hidden = false;
           previous.disabled = browseOffset === 0;

@@ -165,14 +165,16 @@ function chapters() {
     .sort((a, b) => a.chapter.localeCompare(b.chapter));
 }
 
-function browse({chapter, offset}) {
+function browse({chapter, offset, path = []}) {
   if (typeof chapter !== 'string' || !Number.isInteger(offset) || offset < 0) {
     throw Error('Choose a Kent chapter and a valid page.');
   }
+  const chapterKey = normalize(chapter.trim());
+  const prefix = path.length ? [chapterKey, ...path.map(part => normalize(part.trim()))].join(' → ') : '';
   const matches = [];
   let total = 0;
-  for (const {rubric} of rubrics?.values() || []) {
-    if (rubric.chapter !== chapter) continue;
+  for (const {rubric, chapter: key, words} of rubrics?.values() || []) {
+    if (key !== chapterKey || (prefix && words !== prefix && !words.startsWith(prefix + ' → '))) continue;
     if (total >= offset && matches.length < 40) matches.push(rubric);
     total++;
   }
