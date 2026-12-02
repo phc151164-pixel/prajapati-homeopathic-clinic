@@ -320,6 +320,33 @@ test('dictionary-checked symptom variants preserve the meaning and anatomical co
   assert.equal(kentPathQuery('Chest → PAIN →'), null);
 });
 
+test('live history captures nine sections and skips questions and clinician turns', () => {
+  const {reportedHistoryDraft, mergeReportedHistory} = require('../public/assets/smart-clinic.js');
+  const transcript = [
+    'Doctor: क्या दवा लेते हैं? You should try this medicine.',
+    'Patient: मुझे तीन दिन से सिर में दर्द है। चलने पर दर्द बढ़ता है और आराम करने से कम हो जाता है। साथ में मतली भी होती है।',
+    'Doctor: क्या परिवार में कोई बीमारी है?',
+    'Patient: मेरी नींद कम है। मुझे तनाव रहता है। मेरे पिता को मधुमेह है। मैं दवा लेता हूँ और मुझे पेनिसिलिन से एलर्जी है।'
+  ].join('\n');
+  const sections = reportedHistoryDraft(transcript);
+  assert.equal(sections.length, 9);
+  const draft = mergeReportedHistory('Chief complaint:\nMy note stays', sections,3000);
+  assert.match(draft.text,/^Chief complaint: मुझे तीन दिन से सिर में दर्द है।\nMy note stays/);
+  assert.match(draft.text,/Onset and duration: मुझे तीन दिन से सिर में दर्द है।/);
+  assert.match(draft.text,/Accompanying symptoms: साथ में मतली भी होती है।/);
+  assert.match(draft.text,/Current medicines and allergies:.*पेनिसिलिन/);
+  assert.doesNotMatch(draft.text,/क्या|should try/);
+  assert.deepEqual(mergeReportedHistory(draft.text,sections,3000),draft);
+  assert.equal(mergeReportedHistory('My note stays',sections,20).truncated,true);
+  assert.deepEqual(reportedHistoryDraft('I recommend this medicine.\nDo you feel thirsty?'),[]);
+  assert.deepEqual(reportedHistoryDraft('कब से है?\nतीन दिन से'),[
+    {heading:'Onset and duration',values:['तीन दिन से']}
+  ]);
+  assert.deepEqual(reportedHistoryDraft('मुझे नींद नहीं आती।').map(({heading}) => heading),
+    ['Chief complaint', 'Sleep, appetite and thirst']);
+  assert.doesNotMatch(mergeReportedHistory('',reportedHistoryDraft('मुझे सिर में दर्द नहीं है।'),3000).text,/Chief complaint/);
+});
+
 test('structured case records preserve labelled facts and unlabelled source wording', () => {
   const {caseRecordSections} = require('../public/assets/smart-clinic.js');
   const record = Object.fromEntries(caseRecordSections(

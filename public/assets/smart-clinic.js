@@ -42,6 +42,99 @@
     }));
   }
 
+  const historyCues = [
+    [/\b(?:started|began|since|for (?:\d+|one|two|three|four|five|six|seven|a few|several) (?:days?|weeks?|months?|years?)|(?:din|hafte|mahine|saal) se)\b|शुरू|पहले से|(?:दिन|हफ्त[ेों]|महीन[ेों]|साल|घंट[ेों])\s*से|(?:कल|परसों|आज|बचपन)\s*से/iu, 1],
+    [/\b(?:pain|ache|burning|tingling|numb(?:ness)?|stinging|throbbing|stiffness|pressure|dard|jalan|chubhan|sunn)\b|दर्द|पीड़ा|जलन|चुभन|झनझन|सनसनाहट|सुन्न|अकड़न|दबाव/iu, 2],
+    [/\b(?:worse|better|aggravates?|relie(?:f|ves?)|improves?|gets? (?:worse|better)|(?:badh|kam) (?:jata|jati|hota|hoti)|aaram|rahat)\b|(?:बढ़|बढ|कम)\s*(?:जात[ाीे]|होत[ाीे]|पड़)|बढ़ता|बढ़ती|आराम|राहत/iu, 3],
+    [/\b(?:along with|accompanied by|also (?:have|feel|get)|saath (?:me|mein)|bhi (?:hai|hota|hoti))\b|साथ\s*(?:में|ही)|भी\s*(?:है|होत[ाीे]|आत[ाीे])/iu, 4],
+    [/\b(?:sleep\w*|insomnia|appetite|thirst\w*|neend|bhookh?|pyaa?s)\b|नींद|भूख|प्यास/iu, 5],
+    [/\b(?:stress(?:ed)?|anxious|anxiety|worr\w*|sad|mood|tension|ghabrahat|chinta|udaasi)\b|तनाव|चिंता|घबराहट|उदास|मूड/iu, 6],
+    [/\b(?:family history|my (?:mother|father|sister|brother|parents?)|in the past|previously diagnosed|had surgery|hospitali[sz]ed|pehle (?:tha|thi)|ghar mein)\b|परिवार में|मेरे (?:पिता|भाई)|मेरी (?:माँ|मां|बहन)|पहले (?:मुझे|भी हुआ)|ऑपरेशन हुआ|भर्ती हुआ/iu, 7],
+    [/\b(?:taking|take|on) (?:\w+ ){0,2}(?:medicine|medication|tablets?)\b|\b(?:allerg\w*|dawai|davai|goli|medicine|medication)\b|एलर्जी|दवा|दवाई|गोली/iu, 8]
+  ];
+  const patientWording = /(?:^|\s)(?:मुझे|मुझको|मुझमें|मेरे|मेरी|मेरा|हमको|मैं|मुझसे)(?=\s|$)|\b(?:i|my|mujhe|mujhko|mere|meri|mera|main)\b/iu;
+  const historyQuestion = /\?|(?:^|\s)(?:क्या|कब|कितने|कहाँ|कहां|क्यों|कैसे|कितनी|कौन सी)(?=\s|$)|\b(?:do you|did you|are you|have you|how long|what is|when did|kab se|kya aap)\b/iu;
+
+  function reportedHistoryDraft(transcript) {
+    const sections = classicalHeadings.map(() => new Set());
+    let firstComplaint;
+    let speaker = '';
+    let askingDuration = false;
+    const labels = new Map(classicalHeadings.map((heading, i) => [normalize(heading), i]));
+    labels.set('duration', 1);
+    labels.set('मुख्य शिकायत', 0);
+    labels.set('अवधि', 1);
+    function capture(text, explicit, continuation) {
+      if (!text) return;
+      if (historyQuestion.test(text)) {
+        askingDuration = /कब से|कितने दिन|कितने समय|\b(?:how long|when did .*start|kab se|kitne din)\b/iu.test(text);
+        return;
+      }
+      const durationAnswer = askingDuration && historyCues[0][0].test(text);
+      askingDuration = false;
+      if (
+          /\b(?:i recommend|i prescribe|you should|take this medicine)\b|आपको\s*(?:लेना चाहिए|दवा लेनी)|मैं\s*(?:दवा लिख|सलाह दे)/iu.test(text)) return;
+      if (explicit !== undefined) {
+        sections[explicit].add(text);
+        return;
+      }
+      if (speaker !== 'patient' && !durationAnswer && !continuation && !patientWording.test(text)) return;
+      for (const [cue, section] of historyCues) {
+        if (cue.test(text) && (section !== 4 || hasSymptom(text))) sections[section].add(text);
+      }
+      if (!firstComplaint && !sections[0].size && !unresolvedNegation(normalizePhrase(text)) &&
+          !uncertain.test(text) && !historyCues.slice(5).some(([cue]) => cue.test(text)) && hasSymptom(text)) {
+        firstComplaint = text;
+      }
+    }
+    for (const line of transcriptDraft(transcript).split(/\r?\n/u)) {
+      const turn = line.match(/^\s*(patient|pt\.?|मरीज|मरीज़|रोगी|doctor|dr\.?|clinician|डॉक्टर)\s*[:：]\s*(.*)$/iu);
+      if (turn) speaker = /^(?:patient|pt\.?|मरीज|मरीज़|रोगी)$/iu.test(turn[1]) ? 'patient' : 'clinician';
+      if (speaker === 'clinician') continue;
+      let text = (turn?.[2] ?? line).trim();
+      const labelled = text.match(/^([^:：]+)[:：]\s*(.*)$/u);
+      const explicit = labelled ? labels.get(normalize(labelled[1]).trim()) : undefined;
+      if (explicit !== undefined) text = labelled[2];
+      let continuation = false;
+      for (const part of text.match(/[^.!?।॥;]+[.!?।॥;]*/gu) || []) {
+        if (historyQuestion.test(part)) continuation = false;
+        capture(part.trim(), explicit, continuation);
+        if (!historyQuestion.test(part) && patientWording.test(part)) continuation = true;
+      }
+    }
+    if (!sections[0].size && firstComplaint) sections[0].add(firstComplaint);
+    return sections.map((values, i) => ({heading: classicalHeadings[i], values: [...values]}))
+      .filter(section => section.values.length);
+  }
+
+  function mergeReportedHistory(notes, sections, limit) {
+    const lines = notes ? notes.split('\n') : [];
+    for (const {heading, values} of sections) {
+      const prefix = heading + ':';
+      let at = lines.findLastIndex(line => line.startsWith(prefix));
+      const existing = new Set(at < 0 ? [] : [lines[at].slice(prefix.length).trim()]);
+      while (at >= 0 && at + 1 < lines.length && lines[at + 1].startsWith('  ')) existing.add(lines[++at].trim());
+      for (const value of values) {
+        if (existing.has(value)) continue;
+        const next = [...lines];
+        let insertAt = at;
+        if (at === -1) {
+          next.push(prefix + ' ' + value);
+          insertAt = next.length - 1;
+        } else if (next[at].trim() === prefix) {
+          next[at] = prefix + ' ' + value;
+        } else {
+          next.splice(++insertAt, 0, '  ' + value);
+        }
+        if (next.join('\n').length > limit) return {text: lines.join('\n'), truncated: true};
+        lines.splice(0, lines.length, ...next);
+        at = insertAt;
+        existing.add(value);
+      }
+    }
+    return {text: lines.join('\n'), truncated: false};
+  }
+
   function caseRecordSections(notes, observations, followUp) {
     const sections = new Map(caseRecordHeadings.map(heading => [heading, []]));
     const headings = new Map(caseRecordHeadings.map(heading => [normalize(heading), heading]));
@@ -449,7 +542,8 @@
 
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
-      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery, translationParts, kentPathQuery};
+      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
+      translationParts, kentPathQuery, reportedHistoryDraft, mergeReportedHistory};
     return;
   }
 
@@ -848,9 +942,35 @@
         'Last saved version reviewed on ' + new Date(saved.reviewed_at).toLocaleString('en-IN') :
         'Drafts require review by a qualified clinician.');
       const history = fields[0].querySelector('textarea');
+      let historyBase = history.value;
+      let lastHistoryDraft = history.value;
+      let appliedHistory = false, historyEdited = false;
+      const historyStatus = node('p');
+      historyStatus.setAttribute('role', 'status');
       const transcript = ui.field('transcriptPreview', 'Editable transcript preview', 'textarea', '');
       const preview = transcript.querySelector('textarea');
       preview.removeAttribute('name');
+      function applyReportedHistory(manual = false) {
+        const sections = reportedHistoryDraft(preview.value);
+        if (!sections.length) return false;
+        if (!appliedHistory) historyBase = history.value;
+        else if (history.value !== lastHistoryDraft) historyEdited = true;
+        if (historyEdited && !manual) {
+          historyStatus.textContent = 'Your edits are kept. Use Create draft from transcript to add newly captured details.';
+          return false;
+        }
+        if (manual && historyEdited) historyBase = history.value;
+        const result = mergeReportedHistory(historyBase, sections, history.maxLength);
+        if (history.value !== result.text) fields[3].querySelector('select').value = 'no';
+        history.value = lastHistoryDraft = result.text;
+        appliedHistory = true;
+        historyEdited = false;
+        historyStatus.textContent = result.truncated
+          ? 'History field is full. Remaining details are available in the transcript.'
+          : 'History draft updated from the transcript. Check the speaker and wording before saving.';
+        return true;
+      }
+      preview.addEventListener('phc:transcript-update', () => applyReportedHistory());
       const englishTranscript = ui.field('englishTranscript', 'Full English translation', 'textarea', '');
       const englishPreview = englishTranscript.querySelector('textarea');
       englishPreview.removeAttribute('name');
@@ -1172,14 +1292,8 @@
         }
       });
       const useTranscript = action('Create draft from transcript', () => {
-        const draft = transcriptDraft(preview.value.trim());
-        if (!draft) return ui.message('Add or transcribe some text first.', true, 'editorMessage');
-        const combined = [history.value.trimEnd(), draft].filter(Boolean).join('\n');
-        if (combined.length > history.maxLength) {
-          return ui.message('Shorten the transcript or history before adding this draft.', true, 'editorMessage');
-        }
-        history.value = combined;
-        ui.message('Draft added. Review the wording before saving.', false, 'editorMessage');
+        if (!applyReportedHistory(true)) return ui.message('No patient-reported details were identified in the transcript. Check speaker labels or enter the details directly.', true, 'editorMessage');
+        ui.message('', false, 'editorMessage');
         history.focus();
       });
       const formatDraft = action('Format labelled transcript', () => {
@@ -1261,7 +1375,7 @@
       const upload = consultationUpload(preview, ui, consent);
       const tools = [recorder, upload, transcript, translation];
       const review = [reviewTitle, importKent, liveStatus, confirmDrafts, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
-      const caseFields = [detail, ...fields, notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
+      const caseFields = [detail, fields[0], historyStatus, ...fields.slice(1), notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
       if (mode === 'record') recorder.open = true;
       if (mode === 'upload') {
         upload.open = true;
@@ -1557,6 +1671,12 @@
     const select = language.querySelector('select');
     const localLanguages = {'hi-IN': 'hindi', hinglish: 'hinglish', 'en-IN': 'english'};
     let recognition, worker, fallbackLanguage, finishWorker, generation = 0;
+    let approvedLanguage, liveTextReceived = false;
+    function appendTranscript(text) {
+      target.value = [target.value.trimEnd(), text].filter(Boolean).join('\n');
+      target.dispatchEvent(new Event('phc:transcript-update'));
+      target.dispatchEvent(new Event('input'));
+    }
     const stop = () => {
       if (recognition) recognition.stop();
       else generation++;
@@ -1575,6 +1695,8 @@
     async function prepare({installOnly = false, useSaaras = false} = {}) {
       if (!installOnly) {
         fallbackLanguage = undefined;
+        approvedLanguage = select.value;
+        liveTextReceived = false;
         useSarvam = useSaaras;
         localApproved = !useSarvam && allowsTranscription();
         if (useSarvam) {
@@ -1584,15 +1706,15 @@
       }
       if (!installOnly && !localApproved) return true;
       const useFallback = () => {
-        if (!installOnly && localApproved) fallbackLanguage = localLanguages[select.value];
+        if (!installOnly && localApproved) fallbackLanguage = localLanguages[approvedLanguage];
         status.textContent = 'PHC transcription will run on this device after you stop recording. The first run downloads model files.';
         return true;
       };
-      if (!supported || ['hi-IN', 'hinglish'].includes(select.value)) return useFallback();
+      if (!supported || select.value === 'hinglish') return useFallback();
       const options = {langs: [select.value], processLocally: true};
       try {
         let availability = await Speech.available(options);
-        if (availability === 'downloadable' && typeof Speech.install === 'function') {
+        if (installOnly && availability === 'downloadable' && typeof Speech.install === 'function') {
           status.textContent = 'Installing the language pack. Recording will start when it is ready.';
           await Speech.install(options);
           availability = await Speech.available(options);
@@ -1619,12 +1741,18 @@
     async function start(track) {
       if (!localApproved || fallbackLanguage || !supported || recognition || track?.readyState !== 'live') return;
       const token = ++generation;
-      const lang = select.value;
+      const lang = approvedLanguage;
+      const recover = () => {
+        if (token !== generation) return;
+        if (!liveTextReceived) fallbackLanguage = localLanguages[lang];
+        status.textContent = liveTextReceived ? 'Live transcription interrupted. Check the recording and captured text.'
+          : 'Live transcription is unavailable. PHC will transcribe on this device after recording stops.';
+      };
       try {
         const availability = await Speech.available({langs: [lang], processLocally: true});
         if (token !== generation || track.readyState !== 'live') return;
         if (availability !== 'available') {
-          status.textContent = 'Install the selected language pack before recording with transcription.';
+          recover();
           return;
         }
         recognition = new Speech();
@@ -1638,22 +1766,20 @@
             if (event.results[i].isFinal) additions.push(event.results[i][0].transcript.trim());
           }
           if (additions.length) {
-            target.value = [target.value, ...additions].filter(Boolean).join('\n');
-            target.dispatchEvent(new Event('input'));
+            liveTextReceived = true;
+            appendTranscript(additions.join('\n'));
           }
         };
-        recognition.onerror = () => {
-          if (token === generation) status.textContent = 'Transcription stopped. You can still review the audio and type the transcript.';
-        };
+        recognition.onerror = recover;
         recognition.onend = () => {
           if (token === generation) recognition = null;
         };
         recognition.start(track);
-        status.textContent = 'Transcribing on this device. Review the transcript before adding it to the case.';
+        status.textContent = 'Transcribing on this device and filling the history draft as text arrives.';
       } catch {
         if (token !== generation) return;
+        recover();
         abort();
-        status.textContent = 'This browser could not transcribe the recording track.';
       }
     }
     async function transcribeRecording(recording, {uploaded = false, durationMs = 0} = {}) {
@@ -1693,8 +1819,7 @@
                 if (token !== generation) return;
                 if (text.trim()) {
                   receivedText = true;
-                  target.value = [target.value.trimEnd(), text.trim()].filter(Boolean).join('\n');
-                  target.dispatchEvent(new Event('input'));
+                  appendTranscript(text.trim());
                 }
               }
               retryPart = undefined;
@@ -1761,8 +1886,7 @@
             worker.terminate();
             worker = null;
             if (data.text) {
-              target.value = [target.value.trimEnd(), data.text.trim()].filter(Boolean).join('\n');
-              target.dispatchEvent(new Event('input'));
+              appendTranscript(data.text.trim());
               target.dispatchEvent(new Event('phc:transcript-ready'));
             }
             status.textContent = !data.text ? 'No speech recognized.'
@@ -1786,7 +1910,7 @@
     saarasControls.append(node('summary', 'Saaras test settings'), saarasLanguage, saarasOutput);
     if (!uploadOnly && supported) {
       if (typeof Speech.install === 'function') {
-        const install = action('Install English language pack', async () => {
+        const install = action('Install selected language pack for live transcription', async () => {
           install.disabled = true;
           try {
             await prepare({installOnly: true});
@@ -1794,8 +1918,8 @@
             install.disabled = false;
           }
         });
-        install.hidden = select.value !== 'en-IN';
-        select.addEventListener('change', () => { install.hidden = select.value !== 'en-IN'; });
+        install.hidden = select.value === 'hinglish';
+        select.addEventListener('change', () => { install.hidden = select.value === 'hinglish'; });
         box.append(install);
       }
     } else {

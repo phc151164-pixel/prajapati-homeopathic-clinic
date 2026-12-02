@@ -160,6 +160,10 @@ const srv = http.createServer(async (req,res) => {
           if (!this.processLocally || track?.kind !== 'audio') throw new Error('Expected a local audio track');
           const result = Object.assign([{transcript: 'Chief complaint sar dard hai aur khansi bhi hai aur ghutne mein dard hai. Duration two days'}], {isFinal: true});
           this.onresult({resultIndex: 0, results: [result]});
+          window.phcTestAddTranscript = text => {
+            const result = Object.assign([{transcript:text}], {isFinal:true});
+            this.onresult({resultIndex:0,results:[result]});
+          };
         }
         stop() { this.onend(); }
         abort() { this.onend(); }
@@ -328,6 +332,16 @@ const srv = http.createServer(async (req,res) => {
     await page.getByLabel('On-device transcription language').selectOption('en-IN');
     await page.getByRole('button', {name: 'Start recording'}).click();
     await page.getByText('Recording on this device.', {exact: false}).waitFor();
+    await page.getByText(/History draft updated from the transcript/).waitFor();
+    assert.match(await historyField.inputValue(), /Onset and duration: two days/);
+    assert.match(await historyField.inputValue(), /Synthetic note/);
+    await page.evaluate(() => window.phcTestAddTranscript('My sleep is poor.'));
+    assert.match(await historyField.inputValue(), /Sleep, appetite and thirst: My sleep is poor/);
+    await historyField.fill((await historyField.inputValue()).replace('My sleep is poor','My sleep is interrupted'));
+    await page.evaluate(() => window.phcTestAddTranscript('My appetite is low.'));
+    await page.getByText(/Your edits are kept/).waitFor();
+    assert.match(await historyField.inputValue(), /My sleep is interrupted/);
+    assert.doesNotMatch(await historyField.inputValue(), /My appetite is low/);
     const liveStudy = page.getByLabel('Live historical study chart');
     await liveStudy.getByRole('row').filter({hasText:'Chief complaint sar dard hai'}).getByText('head pain', {exact:true}).waitFor();
     await liveStudy.getByRole('row').filter({hasText:'khansi bhi hai'}).getByText('cough', {exact:true}).waitFor();
@@ -356,7 +370,7 @@ const srv = http.createServer(async (req,res) => {
     await page.getByText('Case record and PDF',{exact:true}).click();
     await page.getByRole('heading',{name:'PHC consultation record'}).waitFor();
     const caseRecord = page.getByText('Case record and PDF',{exact:true}).locator('..');
-    await caseRecord.getByText('Synthetic note',{exact:true}).waitFor();
+    await caseRecord.getByText(/Synthetic note/).waitFor();
     await caseRecord.getByText('Not recorded',{exact:true}).first().waitFor();
     await caseRecord.getByText(/Head → Pain → Pressing → Coughing/).waitFor();
     await page.evaluate(() => { window.print = () => {}; });
@@ -515,7 +529,7 @@ const srv = http.createServer(async (req,res) => {
     await historyField.fill('');
     await page.getByRole('button', {name: 'Create draft from transcript'}).click();
     assert.match(await historyField.inputValue(), /Chief complaint: sar dard hai aur khansi bhi hai/);
-    assert.match(await historyField.inputValue(), /Duration: two days/);
+    assert.match(await historyField.inputValue(), /Onset and duration: two days/);
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.equal(document.reviewed_at,null);
@@ -526,7 +540,7 @@ const srv = http.createServer(async (req,res) => {
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.ok(document.reviewed_at);
-    assert.match(document.history, /Duration: two days/);
+    assert.match(document.history, /Onset and duration: two days/);
     await page.evaluate(()=>navigator.serviceWorker.ready);
     assert.deepEqual(await page.evaluate(()=>caches.keys()),[]);
     if (kentFile) {
