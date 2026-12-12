@@ -98,9 +98,6 @@ const srv = http.createServer(async (req,res) => {
       return json({data: accountBlob.subarray(start, start + partSize).toString('base64')});
     }
     if (section === 'library') return json({catalog,repertory,boericke,sourceRubrics,keynotes,progress:progress?[progress]:[]});
-    if (section === 'medicines' && url.searchParams.get('names') === '1') {
-      return json({names:['Synthetic catalog medicine', 'Other synthetic medicine']});
-    }
     if (section === 'saaras-status') return json({configured:saarasConfigured});
     if (section === 'transcription') {
       saarasRequests++;
@@ -369,7 +366,8 @@ const srv = http.createServer(async (req,res) => {
     const transcribeUpload = page.getByRole('button',{name:'Transcribe uploaded audio',exact:true});
     await transcribeUpload.click();
     await page.getByText('Choose the patient consent option for uploaded audio.',{exact:true}).waitFor();
-    await page.getByRole('radio',{name:'Case notes + on-device transcription of uploaded audio',exact:true}).check();
+    const combinedConsent = page.getByRole('radio',{name:'Case notes + recording or audio upload + on-device transcription + private visit storage',exact:true});
+    await combinedConsent.check();
     await transcribeUpload.click();
     await page.getByText('Transcript ready. Review it before saving.',{exact:true}).waitFor();
     await page.getByLabel('Live historical study chart').getByText('head pain',{exact:true}).waitFor();
@@ -403,7 +401,7 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Start recording'}).click();
     await page.getByText('Choose a patient consent option that includes recording.').waitFor();
     assert.equal(await page.evaluate(() => phcTestMicrophoneStreams.length), 1);
-    const recordAndTranscribe = page.getByRole('radio',{name:'Case notes + recording + on-device transcription',exact:true});
+    const recordAndTranscribe = combinedConsent;
     const recordOnly = page.getByRole('radio',{name:'Case notes + recording only',exact:true});
     await recordOnly.check();
     await page.getByRole('button', {name: 'Start recording'}).click();
@@ -443,6 +441,14 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('heading',{name:'Historical medicine grade chart'}).waitFor();
     await page.getByText('Historical grade totals',{exact:true}).waitFor();
     await page.getByRole('columnheader',{name:'Verified grade sum'}).waitFor();
+    const medicinePicker = page.getByLabel('Select medicine',{exact:true});
+    assert.deepEqual(await medicinePicker.locator('option').allTextContents(), ['Select medicine','Bryonia alba','Other medicine']);
+    assert.equal(await medicinePicker.inputValue(), '');
+    await medicinePicker.selectOption({label:'Bryonia alba'});
+    await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
+    assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Bryonia alba');
+    assert.equal(await page.getByLabel('Potency',{exact:true}).inputValue(),'');
+    await page.getByRole('button',{name:'Remove medicine',exact:true}).click();
     assert.equal(await page.getByText('Historical grade totals',{exact:true}).locator('..').locator('tbody tr')
       .first().locator('td').last().innerText(), '3');
     await page.getByText('Compare historical grades',{exact:true}).click();
@@ -614,16 +620,16 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Create draft from transcript'}).click();
     assert.match(await historyField.inputValue(), /Chief complaint: sar dard hai aur khansi bhi hai/);
     assert.match(await historyField.inputValue(), /Onset and duration: two days/);
-    await page.getByLabel('Patient consents to storing this audio in the private visit record').check();
-    const picker = page.getByLabel('Select medicine from library');
-    await picker.locator('option').filter({hasText:'Synthetic catalog medicine'}).waitFor({state:'attached'});
-    await page.getByLabel('Search medicine names').fill('catalog');
-    await picker.selectOption({label:'Synthetic catalog medicine'});
+    assert.ok(await combinedConsent.isChecked());
+    assert.equal(await page.getByLabel('Patient consents to storing this audio in the private visit record').count(),0);
+    assert.equal(await medicinePicker.locator('option').last().textContent(),'Other medicine');
+    await medicinePicker.selectOption({label:'Other medicine'});
     await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
+    await page.getByLabel('Medicine name',{exact:true}).fill('Synthetic catalog medicine');
     await page.getByLabel('Potency',{exact:true}).fill('Test potency');
     await page.getByLabel('Duration (days)',{exact:true}).fill('3');
     await page.getByLabel('Directions (optional)').fill('Synthetic directions');
-    await page.getByRole('button',{name:'Add medicine manually',exact:true}).click();
+    await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
     await page.getByLabel('Medicine name',{exact:true}).last().fill('Manual test');
     await page.getByRole('button',{name:'Remove medicine',exact:true}).last().click();
     await page.getByLabel('Follow-up date',{exact:true}).fill('2026-12-18');

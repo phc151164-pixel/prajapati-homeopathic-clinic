@@ -564,6 +564,18 @@
     }));
   }
 
+  function highestGradeMedicines(rubrics) {
+    const leaders = new Map();
+    for (const {rows} of historicalGradeTotals(rubrics)) {
+      const highest = Math.max(0, ...rows.map(row => row.total));
+      if (!highest) continue;
+      for (const {name, total} of rows) {
+        if (total === highest) leaders.set(normalize(name).trim(), name);
+      }
+    }
+    return [...leaders.values()].sort((a, b) => a.localeCompare(b, 'en'));
+  }
+
   const speechSampleRate = 16000;
   function saarasChunkEnd(samples, offset) {
     const maximum = offset + 25 * speechSampleRate;
@@ -651,7 +663,7 @@
 
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
-      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
+      medicineSections, historicalGradeTotals, highestGradeMedicines, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
       translationParts, kentPathQuery, reportedHistoryDraft, mergeReportedHistory, scanTextMatches, scanRubricRecord, indexedBranch};
     return;
   }
@@ -1054,7 +1066,7 @@
     const options = node('div');
     box.append(options);
     for (const [value, label] of [
-      ['record-transcribe', 'Case notes + recording + on-device transcription'],
+      ['record-transcribe', 'Case notes + recording or audio upload + on-device transcription + private visit storage'],
       ['record', 'Case notes + recording only'],
       ['upload', 'Case notes + on-device transcription of uploaded audio'],
       ['notes', 'Case notes only']
@@ -1070,8 +1082,10 @@
       options.append(option);
     }
     const scope = () => box.querySelector('input:checked')?.value;
+    const fullAudioConsent = () => scope() === 'record-transcribe';
     return {box, allowsRecording: () => ['record', 'record-transcribe'].includes(scope()),
-      allowsTranscription: () => scope() === 'record-transcribe', allowsUpload: () => scope() === 'upload'};
+      allowsTranscription: fullAudioConsent, allowsStorage: fullAudioConsent,
+      allowsUpload: () => scope() === 'upload' || fullAudioConsent()};
   }
 
   function prescriptionEditor(saved, visit, ui) {
@@ -1084,18 +1098,13 @@
     date.querySelector('input').min = '2000-01-01';
     date.querySelector('input').max = '2100-12-31';
     const choices = node('select');
-    choices.setAttribute('aria-label', 'Select medicine from library');
-    choices.add(new Option('Select medicine', ''));
-    const filter = node('input');
-    filter.type = 'search';
-    filter.setAttribute('aria-label', 'Search medicine names');
-    filter.placeholder = 'Search medicine names';
+    choices.setAttribute('aria-label', 'Select medicine');
+    const otherMedicine = '__other__';
     const status = node('p');
     status.setAttribute('role', 'status');
     const pick = action('Add selected medicine', () => {
-      if (choices.value) addRow({name: choices.value})?.focus();
+      if (choices.value) addRow({name: choices.value === otherMedicine ? '' : choices.value})?.focus();
     });
-    const manual = action('Add medicine manually', () => addRow()?.focus());
     const potencies = node('datalist');
     potencies.id = 'phc-potency-options';
     for (const value of ['Q', '6X', '12X', '6C', '30C', '200C', '1M', 'LM1']) {
@@ -1103,7 +1112,6 @@
     }
     function syncButtons() {
       pick.disabled = !choices.value || controls.size >= 12;
-      manual.disabled = controls.size >= 12;
     }
     function addRow(entry = {}) {
       if (controls.size >= 12) return;
@@ -1128,7 +1136,7 @@
         controls.delete(row);
         row.remove();
         syncButtons();
-        manual.focus();
+        choices.focus();
       });
       row.append(node('legend', 'Prescription item'), name, potency, days, directions, remove);
       controls.set(row, inputs);
@@ -1136,46 +1144,22 @@
       syncButtons();
       return nameInput;
     }
-    let names = [];
-    function updateChoices() {
-      const query = normalize(filter.value.trim());
-      choices.replaceChildren(new Option('Select medicine', ''));
-      for (const name of names) {
-        if (normalize(name).includes(query)) choices.add(new Option(name, name));
-      }
+    function updateChoices(rubrics = []) {
+      const previous = choices.value;
+      const names = highestGradeMedicines(rubrics);
+      choices.replaceChildren(new Option('Select medicine', ''),
+        ...names.map(name => new Option(name, name)), new Option('Other medicine', otherMedicine));
+      choices.value = names.includes(previous) || previous === otherMedicine ? previous : '';
+      status.textContent = names.length
+        ? 'Highest verified grade totals by repertory edition. For historical reference.'
+        : 'Confirm rubrics with verified grades to see chart entries, or choose Other medicine.';
       syncButtons();
     }
-    filter.addEventListener('input', updateChoices);
-    filter.addEventListener('keydown', event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      choices.focus();
-    });
     choices.addEventListener('change', syncButtons);
-    let loading = false;
-    async function loadNames() {
-      if (!panel.open || loading || names.length) return;
-      loading = true;
-      try {
-        const result = await ui.api(endpoint + '?section=medicines&names=1');
-        names = Array.from(new Map(result.names.map(value => {
-          const name = value.trim();
-          const corrected = medicineNames.get(name.toUpperCase()) || name;
-          return [normalize(corrected), corrected];
-        })).values()).sort((a, b) => a.localeCompare(b, 'en'));
-        updateChoices();
-      } catch {
-        status.textContent = 'Medicine list could not load. You can enter the name manually.';
-      } finally {
-        loading = false;
-      }
-    }
     for (const entry of saved?.prescription || []) addRow(entry);
-    syncButtons();
-    panel.append(node('summary', 'Prescription and follow-up'), filter, choices,
-      pick, manual, status, potencies, rows, date);
-    panel.addEventListener('toggle', () => { void loadNames(); });
-    if (panel.open) void loadNames();
+    updateChoices();
+    panel.append(node('summary', 'Prescription and follow-up'), choices,
+      pick, status, potencies, rows, date);
 
     if (saved?.prescription?.length && saved.reviewed_at) {
       panel.append(action('Print saved prescription', () => {
@@ -1209,7 +1193,7 @@
         window.print();
       }));
     }
-    return {panel, values: () => Array.from(controls.values(), ([name, potency, days, directions]) => ({
+    return {panel, updateChoices, values: () => Array.from(controls.values(), ([name, potency, days, directions]) => ({
       name: name.value.trim(), potency: potency.value.trim(), days: days.valueAsNumber, directions: directions.value.trim()
     }))};
   }
@@ -1467,6 +1451,7 @@
           const data = await library();
           if (!preview.isConnected) return;
           studyPanel = await repertorisation(study, ui.api, reviewText, {data, selection, sources, onSelection: () => {
+            prescription.updateChoices(selection.values());
             for (const control of liveChart.querySelectorAll('button[data-rubric]')) {
               const chosen = selection.has(control.dataset.rubric);
               control.disabled = chosen;
@@ -1741,11 +1726,7 @@
       reviewTitle.tabIndex = -1;
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
-      const retainAudio = node('input');
-      retainAudio.type = 'checkbox';
-      const storageConsent = node('label', 'Patient consents to storing this audio in the private visit record');
-      storageConsent.prepend(retainAudio);
-      const tools = [recorder, upload, storageConsent, transcript, translation];
+      const tools = [recorder, upload, transcript, translation];
       if (saved) tools.push(savedConsultationSummary(saved, ui));
       const previous = node('details');
       previous.append(node('summary', 'Previous consultation for comparison'));
@@ -1793,7 +1774,7 @@
       ui.modal('Consultation document', [consent.box, ...panels], async values => {
         if (recorder.isCapturing?.()) throw Error('Stop the recording before saving this visit.');
         const file = getAudio();
-        const keepAudio = retainAudio.checked;
+        const keepAudio = consent.allowsStorage();
         const items = prescription.values();
         if (items.some(item => !item.name || !item.potency)) throw Error('Enter a medicine name and potency on each prescription row.');
         if (keepAudio && file && (pendingAudio?.file !== file || !pendingAudio.uploaded)) {
@@ -1825,7 +1806,7 @@
           rubrics.set([label, source, pageLabel].join('\n'), {label, source, pageLabel});
         }
         if (file && !keepAudio && !window.confirm('Save the consultation without keeping this audio?')) {
-          throw Error('Tick audio storage consent to keep the recording with this visit.');
+          throw Error('Choose the consent option that includes private visit storage to keep the audio.');
         }
         ui.message('Saving consultation…', false, 'editorMessage');
         await ui.api(endpoint, {
@@ -2014,7 +1995,9 @@
           audio.src = url;
           audio.hidden = false;
           discard.disabled = false;
-          status.textContent = 'Recording stopped. Confirm audio storage consent and save the consultation to keep it.';
+          status.textContent = consent.allowsStorage()
+            ? 'Recording stopped. Save the consultation to keep the audio.'
+            : 'Recording stopped. The combined consent option includes private visit storage.';
         };
         recorder.onerror = () => {
           if (token !== generation) return;
