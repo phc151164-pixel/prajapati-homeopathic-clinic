@@ -14,6 +14,7 @@ const digest = accountBlob && createHash('sha256').update(accountBlob).digest('h
 let accountIndexEnabled = false;
 let partRequests = 0;
 const publicRoot = path.join(root, 'public');
+const sourceRubrics = require('../docs/source-verified-rubrics.json');
 const catalog = require(path.join(root,'docs/reference-library-catalog.json'));
 const boericke = require(path.join(root,'docs/boericke-repertory-index.json'));
 const keynotes = require(path.join(root,'docs/allen-keynotes-index.json'));
@@ -78,7 +79,7 @@ const srv = http.createServer(async (req,res) => {
       const start = Number(part) * partSize;
       return json({data: accountBlob.subarray(start, start + partSize).toString('base64')});
     }
-    if (section === 'library') return json({catalog,repertory,boericke,keynotes,progress:progress?[progress]:[]});
+    if (section === 'library') return json({catalog,repertory,boericke,sourceRubrics,keynotes,progress:progress?[progress]:[]});
     if (section === 'saaras-status') return json({configured:saarasConfigured});
     if (section === 'transcription') {
       saarasRequests++;
@@ -242,13 +243,21 @@ const srv = http.createServer(async (req,res) => {
     if (fs.existsSync(path.join(publicRoot, 'assets/repertory-text/gentry-1.json.gz'))) {
       await page.getByText('Search six historical repertories', {exact:true}).click();
       await page.getByLabel('Historical repertory').locator('option').last().waitFor({state:'attached'});
-      assert.equal(await page.getByLabel('Historical repertory').locator('option').count(), 6);
+      assert.equal(await page.getByLabel('Historical repertory').locator('option').count(), 7);
       await page.getByLabel('Historical repertory').selectOption({label:'Gentry · The Concordance Repertory (1890–1892, Wellcome catalogue)'});
       assert.equal(await page.getByRole('list', {name:/Gentry.*volumes/}).getByRole('link', {name:'PDF',exact:true}).count(), 6);
       const sourceQuery = page.getByLabel('Search repertory source text');
       await sourceQuery.fill('fear');
       await sourceQuery.press('Enter');
       await page.getByRole('link', {name:'Open source volume',exact:true}).first().waitFor();
+      await page.getByText('Add rubric after reviewing scan', {exact:true}).first().click();
+      const reviewed = page.locator('details[open]').filter({has:page.getByText('Add rubric after reviewing scan', {exact:true})}).last();
+      await reviewed.getByLabel('Rubric path using → between chapter, rubric and sub-rubric').fill('Mind → Synthetic source test');
+      await reviewed.getByLabel('Printed page from the scan').fill('29');
+      await reviewed.getByLabel(/One historical medicine per line/).fill('Synthetic source medicine | 2');
+      await reviewed.getByRole('checkbox',{name:/I checked the rubric/}).check();
+      await reviewed.getByRole('button',{name:'Add reviewed rubric to chart'}).click();
+      await page.getByRole('table',{name:'Historical source grade entries'}).getByText('Synthetic source medicine',{exact:true}).waitFor();
       await page.getByText('Search six historical repertories', {exact:true}).click();
     }
     await page.getByLabel('Patient-reported history').fill('Headache and cough.');
@@ -258,6 +267,17 @@ const srv = http.createServer(async (req,res) => {
     const matchingHead = page.getByLabel('Live historical study chart')
       .getByRole('row').filter({hasText:'head pain'}).getByRole('button').first();
     assert.match(await matchingHead.innerText(), /Boericke/);
+    const rubricSource = page.getByLabel('Rubric source');
+    const historicalSearch = page.getByLabel('Search historical rubrics');
+    await rubricSource.selectOption('Knerr');
+    await historicalSearch.fill('Mind and Disposition → Anger');
+    await page.getByRole('button',{name:'Add Mind and Disposition → Anger → With red face (Knerr)',exact:true}).click();
+    await rubricSource.selectOption('Bönninghausen');
+    await historicalSearch.fill('Cough → Expectoration → Bloody');
+    await page.getByRole('button',{name:'Add Cough → Expectoration → Bloody → Blood brownish (Bönninghausen)',exact:true}).click();
+    const editions = page.getByRole('table',{name:'Historical medicines by repertory'});
+    const bryonia = editions.getByRole('row').filter({hasText:'Bryonia alba'});
+    assert.equal(await bryonia.getByText('1 / 1 · grade total 4',{exact:true}).count(), 2);
     await page.locator('#closeEditor').click();
     await nav('Overview');
     assert.equal(await primary.inputValue(),'Boericke');

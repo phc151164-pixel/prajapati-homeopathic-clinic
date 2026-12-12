@@ -133,7 +133,9 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     assert.equal(progress.doctor_id, doctor);
     assert.equal(save.headers['Cache-Control'], 'no-store');
     const library = await handler(event('GET', {section: 'library', doctorId: visit}));
-    assert.deepEqual(Object.keys(JSON.parse(library.body)).sort(), ['boericke', 'progress', 'repertory']);
+    const libraryBody = JSON.parse(library.body);
+    assert.deepEqual(Object.keys(libraryBody).sort(), ['boericke', 'progress', 'repertory', 'sourceRubrics']);
+    assert.equal(libraryBody.sourceRubrics.length, 5);
     assert.equal(requests.at(-1).url.searchParams.get('doctor_id'), 'eq.' + doctor);
     assert.equal((await handler(event('POST', {}, {action: 'progress', bookId: 'kent-rubric-pressing-cough',
       bookmarked: true, note: 'Historical study'}))).statusCode, 200);
@@ -427,4 +429,27 @@ test('repertory source text keeps query words together and preserves scan refere
   const matches = scanTextMatches(pages, 'pain and cough', 2);
   assert.deepEqual(matches.map(({leaf, printedPage}) => [leaf, printedPage]), [[289, 276], [null, null]]);
   assert.deepEqual(scanTextMatches(pages, 'unknown phrase'), []);
+});
+
+test('reviewed scan rubrics retain the source path and count only explicit grades', () => {
+  const {indexedBranch, scanRubricRecord, historicalGradeTotals} = require('../public/assets/smart-clinic.js');
+  const book = {name:'Bönninghausen', title:'Therapeutic Pocket-Book', edition:'1847', studyEdition:'Hempel translation, 1847'};
+  const volume = {id:'bonninghausen', title:'Whole volume'};
+  const url = 'https://wellcomecollection.org/works/x7jfjgek/items?canvas=119';
+  const make = (path, page, medicines) => scanRubricRecord(book, volume, 'Volume', url, path, page, medicines);
+  const rubric = make('Cough → Expectoration → Bloody → Blood brownish','111','Bryonia alba | 4\nRhus toxicodendron');
+  assert.deepEqual(rubric.path, ['Expectoration', 'Bloody', 'Blood brownish']);
+  assert.equal(rubric.pageUrl, url);
+  assert.equal(rubric.edition, 'Hempel translation, 1847');
+  const branch = indexedBranch([rubric], book.name, {chapter:'Cough',path:['Expectoration','Bloody']}, 0);
+  assert.deepEqual(branch, {matches:[rubric],total:1});
+  assert.equal(indexedBranch([rubric], 'Boger', undefined, 0).total, 0);
+  const [edition] = historicalGradeTotals([rubric, rubric]);
+  assert.deepEqual(edition.rows, [
+    {name:'Bryonia alba',matched:1,graded:1,total:4},
+    {name:'Rhus toxicodendron',matched:1,graded:0,total:0}
+  ]);
+  assert.throws(() => make('Missing chapter', '111', 'Synthetic'), /chapter/);
+  assert.throws(() => make('Cough → Expectoration', '111', 'Synthetic | 0'), /grade/);
+  assert.throws(() => make('Cough → Expectoration', '111', 'Synthetic | 2\nSynthetic | 3'), /once/);
 });

@@ -29,7 +29,8 @@
         ],
         "sha256": "ab2f6e29829c9a33ffc07a421584cd8f8de3a2df3e887482458be55b795e69de"
       }
-    ]
+    ],
+    "studyEdition": "J. T. Kent, Repertory of the Homoeopathic Materia Medica, 1897–1899"
   },
   {
     "name": "Boericke",
@@ -56,7 +57,8 @@
         ],
         "printedOffset": -13
       }
-    ]
+    ],
+    "studyEdition": "Oscar E. Boericke, ninth edition, 1927"
   },
   {
     "name": "Bönninghausen",
@@ -76,7 +78,8 @@
         ],
         "sha256": "e0e1a0c3b92876b217299aadb281ac7415fbf08d5645bcfccbb42abdb61c88b9"
       }
-    ]
+    ],
+    "studyEdition": "Bönninghausen, Therapeutic Pocket-Book, Hempel translation, 1847"
   },
   {
     "name": "Boger",
@@ -96,7 +99,8 @@
         ],
         "sha256": "773b63be53f5e8c6e7125bce9496968f55a80e641be3aef8db3eae4396e5b67d"
       }
-    ]
+    ],
+    "studyEdition": "C. M. Boger, Boenninghausen’s Characteristics and Repertory, 1905"
   },
   {
     "name": "Gentry",
@@ -114,7 +118,8 @@
         "ocr": [
           "https://api.wellcomecollection.org/text/v1/b21054010"
         ],
-        "sha256": "6078b47beb645bd9384428568335bba4301387bdfa55c9fb48e4e5759e2fdd18"
+        "sha256": "6078b47beb645bd9384428568335bba4301387bdfa55c9fb48e4e5759e2fdd18",
+        "studyEdition": "William D. Gentry, The Concordance Repertory, volume 1, second edition"
       },
       {
         "id": "gentry-2",
@@ -202,6 +207,7 @@
           1233
         ]
       }
-    ]
+    ],
+    "studyEdition": "Calvin B. Knerr, Repertory of Hering’s Guiding Symptoms, 1896"
   }
 ]

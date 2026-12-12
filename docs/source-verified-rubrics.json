@@ -1,0 +1,801 @@
+[
+  {
+    "source": "Boericke",
+    "edition": "Oscar E. Boericke, ninth edition, 1927",
+    "rubrics": [
+      {
+        "id": "boericke-scan-fear-dark",
+        "chapter": "Mind",
+        "path": [
+          "Fears",
+          "Dark, ghosts"
+        ],
+        "page": "690",
+        "pageUrl": "https://archive.org/details/bwb_T4-AVD-810/page/n703/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Aconitum napellus",
+            "abbreviation": "Acon",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Arsenicum album",
+            "abbreviation": "Ars",
+            "grade": null
+          },
+          {
+            "name": "Belladonna",
+            "abbreviation": "Bell",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Carbo vegetabilis",
+            "abbreviation": "Carb-v",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Causticum",
+            "abbreviation": "Caust",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Hyoscyamus niger",
+            "abbreviation": "Hyos",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Lycopodium clavatum",
+            "abbreviation": "Lyc",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Medorrhinum",
+            "abbreviation": "Med",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Opium",
+            "abbreviation": "Op",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Phosphorus",
+            "abbreviation": "Phos",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Pulsatilla",
+            "abbreviation": "Puls",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Radium bromatum",
+            "abbreviation": "Radium",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Rhus toxicodendron",
+            "abbreviation": "Rhus t",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Stramonium",
+            "abbreviation": "Stram",
+            "grade": 2,
+            "type": "Italic"
+          }
+        ],
+        "aliases": "fear darkness afraid dark अंधेरे से डर"
+      },
+      {
+        "id": "boericke-scan-fear-raised",
+        "chapter": "Mind",
+        "path": [
+          "Fears",
+          "Being carried or raised"
+        ],
+        "page": "690",
+        "pageUrl": "https://archive.org/details/bwb_T4-AVD-810/page/n703/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Borax",
+            "abbreviation": "Bor",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Bryonia alba",
+            "abbreviation": "Bry",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Sanicula aqua",
+            "abbreviation": "Sanic",
+            "grade": 1,
+            "type": "Plain type"
+          }
+        ],
+        "aliases": "fear carried raised"
+      },
+      {
+        "id": "boericke-scan-joy-excessive",
+        "chapter": "Mind",
+        "path": [
+          "Emotions",
+          "Joy, excessive"
+        ],
+        "page": "690",
+        "pageUrl": "https://archive.org/details/bwb_T4-AVD-810/page/n703/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Causticum",
+            "abbreviation": "Caust",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Coffea cruda",
+            "abbreviation": "Coff",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Crocus sativus",
+            "abbreviation": "Croc",
+            "grade": 1,
+            "type": "Plain type"
+          }
+        ],
+        "aliases": "excessive joy"
+      },
+      {
+        "id": "boericke-scan-jealousy",
+        "chapter": "Mind",
+        "path": [
+          "Emotions",
+          "Jealousy"
+        ],
+        "page": "690",
+        "pageUrl": "https://archive.org/details/bwb_T4-AVD-810/page/n703/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Apis mellifica",
+            "abbreviation": "Apis",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Hyoscyamus niger",
+            "abbreviation": "Hyos",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Lachesis mutus",
+            "abbreviation": "Lach",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Staphysagria",
+            "abbreviation": "Staph",
+            "grade": 1,
+            "type": "Plain type"
+          }
+        ],
+        "aliases": "जलन ईर्ष्या jealousy"
+      },
+      {
+        "id": "boericke-scan-homesickness",
+        "chapter": "Mind",
+        "path": [
+          "Emotions",
+          "Nostalgia (homesickness)"
+        ],
+        "page": "690",
+        "pageUrl": "https://archive.org/details/bwb_T4-AVD-810/page/n703/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Capsicum annuum",
+            "abbreviation": "Caps",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Eupatorium purpureum",
+            "abbreviation": "Eup purp",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Helleborus niger",
+            "abbreviation": "Helleb",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Ignatia amara",
+            "abbreviation": "Ign",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Magnesia muriatica",
+            "abbreviation": "Mag m",
+            "grade": 1,
+            "type": "Plain type"
+          },
+          {
+            "name": "Acidum phosphoricum",
+            "abbreviation": "Phos ac",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Senecio aureus",
+            "abbreviation": "Senec",
+            "grade": 1,
+            "type": "Plain type"
+          }
+        ],
+        "aliases": "home sickness घर की याद"
+      }
+    ]
+  },
+  {
+    "source": "Bönninghausen",
+    "edition": "Bönninghausen, Therapeutic Pocket-Book, Hempel translation, 1847",
+    "rubrics": [
+      {
+        "id": "bonninghausen-scan-expectoration-night",
+        "chapter": "Cough",
+        "path": [
+          "Cough",
+          "With expectoration at night, without expectoration in the day"
+        ],
+        "page": "110",
+        "pageUrl": "https://wellcomecollection.org/works/x7jfjgek/items?canvas=118",
+        "historicalMedicines": [
+          {
+            "name": "Alumina",
+            "abbreviation": "Alum",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Ammonium muriaticum",
+            "abbreviation": "Amm-mur",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Arnica montana",
+            "abbreviation": "Arn",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Calcarea carbonica",
+            "abbreviation": "Calc",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Causticum",
+            "abbreviation": "Caust",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Euphrasia officinalis",
+            "abbreviation": "Euphr",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Ledum palustre",
+            "abbreviation": "Led",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Magnetis polus australis",
+            "abbreviation": "M-austr",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Phosphorus",
+            "abbreviation": "Phosph",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Rhododendron chrysanthum",
+            "abbreviation": "Rhodod",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Sepia",
+            "abbreviation": "Sep",
+            "grade": 4,
+            "type": "Capitals"
+          },
+          {
+            "name": "Staphysagria",
+            "abbreviation": "Staph",
+            "grade": 3,
+            "type": "Small capitals"
+          },
+          {
+            "name": "Sulphur",
+            "abbreviation": "Sulph",
+            "grade": 1,
+            "type": "Roman"
+          }
+        ],
+        "aliases": "cough loose night"
+      },
+      {
+        "id": "bonninghausen-scan-expectoration-blackish",
+        "chapter": "Cough",
+        "path": [
+          "Expectoration",
+          "Blackish"
+        ],
+        "page": "111",
+        "pageUrl": "https://wellcomecollection.org/works/x7jfjgek/items?canvas=119",
+        "historicalMedicines": [
+          {
+            "name": "China officinalis",
+            "abbreviation": "Chin",
+            "grade": 3,
+            "type": "Small capitals"
+          },
+          {
+            "name": "Lycopodium clavatum",
+            "abbreviation": "Lyc",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Nux vomica",
+            "abbreviation": "N-vom",
+            "grade": 3,
+            "type": "Small capitals"
+          },
+          {
+            "name": "Rhus toxicodendron",
+            "abbreviation": "Rhus",
+            "grade": 1,
+            "type": "Roman"
+          }
+        ],
+        "aliases": "black sputum cough"
+      },
+      {
+        "id": "bonninghausen-scan-blood-brownish",
+        "chapter": "Cough",
+        "path": [
+          "Expectoration",
+          "Bloody",
+          "Blood brownish"
+        ],
+        "page": "111",
+        "pageUrl": "https://wellcomecollection.org/works/x7jfjgek/items?canvas=119",
+        "historicalMedicines": [
+          {
+            "name": "Bryonia alba",
+            "abbreviation": "Bry",
+            "grade": 4,
+            "type": "Capitals"
+          },
+          {
+            "name": "Calcarea carbonica",
+            "abbreviation": "Calc",
+            "grade": 2,
+            "type": "Italic"
+          },
+          {
+            "name": "Carbo vegetabilis",
+            "abbreviation": "Carb-veg",
+            "grade": 3,
+            "type": "Small capitals"
+          },
+          {
+            "name": "Conium maculatum",
+            "abbreviation": "Con",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Pulsatilla",
+            "abbreviation": "Puls",
+            "grade": 1,
+            "type": "Roman"
+          },
+          {
+            "name": "Rhus toxicodendron",
+            "abbreviation": "Rhus",
+            "grade": 2,
+            "type": "Italic"
+          }
+        ],
+        "aliases": "cough bloody brown sputum"
+      }
+    ]
+  },
+  {
+    "source": "Boger",
+    "edition": "C. M. Boger, Boenninghausen’s Characteristics and Repertory, 1905",
+    "rubrics": [
+      {
+        "id": "boger-scan-fear-strangers",
+        "chapter": "Mind",
+        "path": [
+          "Fear, anxiety, apprehension, frightened easily and timidity",
+          "Strangers, of"
+        ],
+        "page": "208",
+        "pageUrl": "https://wellcomecollection.org/works/mtw7nxyz/items?canvas=220",
+        "historicalMedicines": [
+          {
+            "name": "Baryta carbonica",
+            "abbreviation": "Bar-c",
+            "grade": null
+          }
+        ],
+        "aliases": "fear of strangers"
+      },
+      {
+        "id": "boger-scan-fear-pregnancy",
+        "chapter": "Mind",
+        "path": [
+          "Fear, anxiety, apprehension, frightened easily and timidity",
+          "Pregnancy, during"
+        ],
+        "page": "208",
+        "pageUrl": "https://wellcomecollection.org/works/mtw7nxyz/items?canvas=220",
+        "historicalMedicines": [
+          {
+            "name": "Conium maculatum",
+            "abbreviation": "Con",
+            "grade": null
+          }
+        ],
+        "aliases": "fear during pregnancy"
+      },
+      {
+        "id": "boger-scan-memory-lost-dates",
+        "chapter": "Mind",
+        "path": [
+          "Memory",
+          "Lost",
+          "For dates"
+        ],
+        "page": "213",
+        "pageUrl": "https://wellcomecollection.org/works/mtw7nxyz/items?canvas=225",
+        "historicalMedicines": [
+          {
+            "name": "Aconitum napellus",
+            "abbreviation": "Aco",
+            "grade": null
+          }
+        ],
+        "aliases": "forgetful dates memory"
+      },
+      {
+        "id": "boger-scan-memory-increase",
+        "chapter": "Mind",
+        "path": [
+          "Memory",
+          "Increase of"
+        ],
+        "page": "213",
+        "pageUrl": "https://wellcomecollection.org/works/mtw7nxyz/items?canvas=225",
+        "historicalMedicines": [
+          {
+            "name": "Belladonna",
+            "abbreviation": "Bell",
+            "grade": null
+          },
+          {
+            "name": "Senega",
+            "abbreviation": "Seneg",
+            "grade": null
+          }
+        ]
+      },
+      {
+        "id": "boger-scan-overrating-self",
+        "chapter": "Mind",
+        "path": [
+          "Overrating of self"
+        ],
+        "page": "214",
+        "pageUrl": "https://wellcomecollection.org/works/mtw7nxyz/items?canvas=226",
+        "historicalMedicines": [
+          {
+            "name": "Platinum metallicum",
+            "abbreviation": "Plat",
+            "grade": null
+          }
+        ]
+      },
+      {
+        "id": "boger-scan-poisoned-fear",
+        "chapter": "Mind",
+        "path": [
+          "Poisoned, fear of being"
+        ],
+        "page": "214",
+        "pageUrl": "https://wellcomecollection.org/works/mtw7nxyz/items?canvas=226",
+        "historicalMedicines": [
+          {
+            "name": "Glonoinum",
+            "abbreviation": "Glo",
+            "grade": null
+          },
+          {
+            "name": "Rhus toxicodendron",
+            "abbreviation": "Rhus-t",
+            "grade": null
+          },
+          {
+            "name": "Veratrum album",
+            "abbreviation": "Verat-a",
+            "grade": null
+          }
+        ],
+        "aliases": "fear poisoned"
+      }
+    ]
+  },
+  {
+    "source": "Gentry",
+    "edition": "William D. Gentry, The Concordance Repertory, volume 1, second edition",
+    "rubrics": [
+      {
+        "id": "gentry-scan-answers-slowly",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Answers",
+          "Questions slowly"
+        ],
+        "page": "29",
+        "pageUrl": "https://wellcomecollection.org/works/rasjpjkq/items?canvas=31",
+        "historicalMedicines": [
+          {
+            "name": "Mercurius",
+            "abbreviation": "Merc",
+            "grade": null
+          },
+          {
+            "name": "Phosphorus",
+            "abbreviation": "Phos",
+            "grade": null
+          },
+          {
+            "name": "Acidum phosphoricum",
+            "abbreviation": "Phos ac",
+            "grade": null
+          }
+        ],
+        "aliases": "slow answering",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "gentry-scan-answers-hurriedly",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Answers",
+          "A question hurriedly and evasively"
+        ],
+        "page": "29",
+        "pageUrl": "https://wellcomecollection.org/works/rasjpjkq/items?canvas=31",
+        "historicalMedicines": [
+          {
+            "name": "Cimicifuga racemosa",
+            "abbreviation": "Cimicif",
+            "grade": null
+          }
+        ],
+        "aliases": "rapid answering",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "gentry-scan-answers-snappishly",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Answers",
+          "Cannot bear any one near and answers snappishly"
+        ],
+        "page": "29",
+        "pageUrl": "https://wellcomecollection.org/works/rasjpjkq/items?canvas=31",
+        "historicalMedicines": [
+          {
+            "name": "Chamomilla",
+            "abbreviation": "Cham",
+            "grade": null
+          }
+        ],
+        "aliases": "irritability answers snappish",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "gentry-scan-anthropophobia-insult",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Anthropophobia",
+          "Dread of people who had insulted him"
+        ],
+        "page": "29",
+        "pageUrl": "https://wellcomecollection.org/works/rasjpjkq/items?canvas=31",
+        "historicalMedicines": [
+          {
+            "name": "Natrum muriaticum",
+            "abbreviation": "Natr m",
+            "grade": null
+          }
+        ],
+        "aliases": "fear of people",
+        "lookupChapter": "Mind"
+      }
+    ]
+  },
+  {
+    "source": "Knerr",
+    "edition": "Calvin B. Knerr, Repertory of Hering’s Guiding Symptoms, 1896",
+    "rubrics": [
+      {
+        "id": "knerr-scan-abandoned",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Abandoned, feels"
+        ],
+        "page": "17",
+        "pageUrl": "https://archive.org/details/repertoryofherin00heri/page/n14/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Cinchona boliviana",
+            "abbreviation": "Cinch bol",
+            "grade": null
+          }
+        ],
+        "aliases": "forsaken feeling सबने साथ छोड़ दिया",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "knerr-scan-agitation-awakening",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Agitation",
+          "On awakening"
+        ],
+        "page": "17",
+        "pageUrl": "https://archive.org/details/repertoryofherin00heri/page/n14/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Natrum muriaticum",
+            "abbreviation": "Natr m",
+            "grade": 3,
+            "type": "Single heavy line"
+          }
+        ],
+        "aliases": "restlessness morning",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "knerr-scan-anger-red-face",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Anger",
+          "With red face"
+        ],
+        "page": "18",
+        "pageUrl": "https://archive.org/details/repertoryofherin00heri/page/n15/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Bryonia alba",
+            "abbreviation": "Bry",
+            "grade": 4,
+            "type": "Double heavy line"
+          }
+        ],
+        "aliases": "anger red face",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "knerr-scan-anger-headache",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Anger",
+          "Causes headache"
+        ],
+        "page": "18",
+        "pageUrl": "https://archive.org/details/repertoryofherin00heri/page/n15/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Petroleum",
+            "abbreviation": "Petr",
+            "grade": null
+          },
+          {
+            "name": "Phosphorus",
+            "abbreviation": "Phos",
+            "grade": 3,
+            "type": "Single heavy line"
+          },
+          {
+            "name": "Platinum metallicum",
+            "abbreviation": "Plat",
+            "grade": 3,
+            "type": "Single heavy line"
+          },
+          {
+            "name": "Nux vomica",
+            "abbreviation": "Nux v",
+            "grade": 3,
+            "type": "Single heavy line"
+          }
+        ],
+        "aliases": "anger head pain",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "knerr-scan-anger-tears",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Anger",
+          "With tears"
+        ],
+        "page": "18",
+        "pageUrl": "https://archive.org/details/repertoryofherin00heri/page/n15/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Coffea cruda",
+            "abbreviation": "Coff",
+            "grade": 3,
+            "type": "Single heavy line"
+          }
+        ],
+        "aliases": "anger weeping",
+        "lookupChapter": "Mind"
+      },
+      {
+        "id": "knerr-scan-anger-grief",
+        "chapter": "Mind and Disposition",
+        "path": [
+          "Anger",
+          "Causes quiet grief"
+        ],
+        "page": "18",
+        "pageUrl": "https://archive.org/details/repertoryofherin00heri/page/n15/mode/1up",
+        "historicalMedicines": [
+          {
+            "name": "Ignatia amara",
+            "abbreviation": "Ign",
+            "grade": 3,
+            "type": "Single heavy line"
+          }
+        ],
+        "aliases": "anger grief",
+        "lookupChapter": "Mind"
+      }
+    ]
+  }
+]

@@ -5,7 +5,8 @@ const {identify, sameOrigin} = require('../lib/doctor-auth.cjs');
 const {context} = require('../lib/deploy-context.cjs');
 const boericke = require('../../docs/boericke-repertory-index.json');
 const repertory = require('../../docs/kent-repertory-index.json');
-const rubricIds = new Set([repertory, boericke].flatMap(index => index.rubrics.map(rubric => rubric.id)));
+const sourceRubrics = require('../../docs/source-verified-rubrics.json');
+const rubricIds = new Set([repertory, boericke, ...sourceRubrics].flatMap(index => index.rubrics.map(rubric => rubric.id)));
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const consultationFields = ['history', 'observations', 'follow_up'];
 
@@ -50,7 +51,7 @@ exports.handler = async event => {
       }
       if (q.section === 'library') {
         const progress = await supa('phc_reference_progress?doctor_id=eq.' + user.id + '&select=book_id,bookmarked,note,last_opened');
-        return json(200, {progress: progress.filter(row => rubricIds.has(row.book_id)), repertory, boericke});
+        return json(200, {progress: progress.filter(row => rubricIds.has(row.book_id)), repertory, boericke, sourceRubrics});
       }
       return json(400, {error: 'Invalid request.'});
     }
