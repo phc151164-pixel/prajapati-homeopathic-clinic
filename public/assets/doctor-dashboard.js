@@ -49,7 +49,8 @@ async function navigate(key){window.PHCSmartClinic?.close();PHCPatientExport.cle
 function datesToolbar(parent,defaults={}){const n=el('form',undefined,'toolbar');n.append(field('from','From','date',defaults.from||today()),field('to','To','date',defaults.to||today()),field('status','Status','select',defaults.status||'',[['','All'],['paid','Online paid'],['clinic_paid','Cash received'],['clinic_due','Clinic payment due'],['planned','Planned visit'],['completed','Completed visit'],['no_show','No show']]),field('kind','Consultation','select',defaults.kind||'',[['','All'],['new','New patient'],['followup','Follow-up']]));const b=el('button','Apply');n.append(b);parent.append(n);return n;}
 let appointmentFilter={},patientFilter={};
 function openConsultation(visit, mode) {
- return window.PHCSmartClinic.consultation(visit,{api,field,el,button,modal,message},mode);
+ const patientVisit={...visit,patientName:profile?.full_name,patientCode:profile?.patient_id};
+ return window.PHCSmartClinic.consultation(patientVisit,{api,field,el,button,modal,message},mode);
 }
 
 function consultationHome(parent){

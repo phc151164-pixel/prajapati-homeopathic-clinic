@@ -64,7 +64,11 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
       if (options.method === 'POST') progress = {...JSON.parse(options.body), last_opened: null};
       return Response.json(progress ? [progress] : []);
     }
-    if (url.pathname.endsWith('/phc_save_consultation_document')) {
+    if (url.pathname.endsWith('/phc_medicine_library')) {
+      assert.equal(url.searchParams.get('doctor_id'), 'eq.' + doctor);
+      return Response.json([{medicines: [{name: 'Synthetic catalog medicine', text: 'Historical text'}]}]);
+    }
+    if (/\/phc_save_consultation_(?:document|prescription)$/.test(url.pathname)) {
       if (stale) return Response.json({code: '40001', message: 'Internal detail'}, {status: 409});
       return Response.json({visit_id: visit, version: 1});
     }
@@ -126,6 +130,20 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     const conflict = await handler(event('POST', {}, {...consultation, consent: true}));
     assert.equal(conflict.statusCode, 409);
     assert.doesNotMatch(conflict.body, /Internal detail/);
+    stale = false;
+    const names = JSON.parse((await handler(event('GET', {section:'medicines', names:'1'}))).body);
+    assert.ok(names.names.includes('Synthetic catalog medicine'));
+    assert.doesNotMatch(JSON.stringify(names), /Historical text/);
+    const prescription = [{name:' Synthetic catalog medicine ', potency:'Test potency', days:3, directions:''}];
+    const rx = {...consultation, history:'', consent:true, prescription, follow_up_on:'2026-12-18'};
+    assert.equal((await handler(event('POST', {}, rx))).statusCode, 200);
+    assert.match(requests.at(-1).url.pathname, /phc_save_consultation_prescription$/);
+    const rpc = JSON.parse(requests.at(-1).options.body);
+    assert.equal(rpc.p_actor, doctor);
+    assert.equal(rpc.p_follow_up_on, rx.follow_up_on);
+    assert.deepEqual(rpc.p_prescription, [{...prescription[0], name:'Synthetic catalog medicine'}]);
+    assert.equal((await handler(event('POST', {}, {...rx, follow_up_on:'2026-02-30'}))).statusCode, 400);
+    assert.equal((await handler(event('POST', {}, {...rx, prescription:[{...prescription[0], days:0}]}))).statusCode, 400);
 
     const save = await handler(event('POST', {}, {action: 'progress', bookId: 'kent-rubric-pressing-cough',
       bookmarked: true, note: 'Private synthetic note', doctorId: visit}));

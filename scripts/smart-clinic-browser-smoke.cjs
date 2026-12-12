@@ -80,6 +80,9 @@ const srv = http.createServer(async (req,res) => {
       return json({data: accountBlob.subarray(start, start + partSize).toString('base64')});
     }
     if (section === 'library') return json({catalog,repertory,boericke,sourceRubrics,keynotes,progress:progress?[progress]:[]});
+    if (section === 'medicines' && url.searchParams.get('names') === '1') {
+      return json({names:['Synthetic catalog medicine', 'Other synthetic medicine']});
+    }
     if (section === 'saaras-status') return json({configured:saarasConfigured});
     if (section === 'transcription') {
       saarasRequests++;
@@ -576,17 +579,53 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Create draft from transcript'}).click();
     assert.match(await historyField.inputValue(), /Chief complaint: sar dard hai aur khansi bhi hai/);
     assert.match(await historyField.inputValue(), /Onset and duration: two days/);
+    await page.getByText('Prescription and follow-up',{exact:true}).click();
+    const picker = page.getByLabel('Select medicine from library');
+    await picker.locator('option').filter({hasText:'Synthetic catalog medicine'}).waitFor({state:'attached'});
+    await page.getByLabel('Search medicine names').fill('catalog');
+    await picker.selectOption({label:'Synthetic catalog medicine'});
+    await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
+    await page.getByLabel('Potency',{exact:true}).fill('Test potency');
+    await page.getByLabel('Duration (days)',{exact:true}).fill('3');
+    await page.getByLabel('Directions (optional)').fill('Synthetic directions');
+    await page.getByRole('button',{name:'Add medicine manually',exact:true}).click();
+    await page.getByLabel('Medicine name',{exact:true}).last().fill('Manual test');
+    await page.getByRole('button',{name:'Remove medicine',exact:true}).last().click();
+    await page.getByLabel('Follow-up date',{exact:true}).fill('2026-12-18');
+    await page.getByLabel('Clinician follow-up plan').fill('Synthetic follow-up note');
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.equal(document.reviewed_at,null);
+    assert.deepEqual(document.prescription,[{name:'Synthetic catalog medicine',potency:'Test potency',days:3,directions:'Synthetic directions'}]);
+    assert.equal(document.follow_up_on,'2026-12-18');
     await page.getByRole('button',{name:'Consultation document'}).click();
     assert.equal(await page.getByRole('radio',{name:'Case notes only',exact:true}).isChecked(),true);
     assert.equal(await recordAndTranscribe.isChecked(),false);
+    assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Synthetic catalog medicine');
+    assert.equal(await page.getByLabel('Potency',{exact:true}).inputValue(),'Test potency');
+    assert.equal(await page.getByLabel('Duration (days)',{exact:true}).inputValue(),'3');
+    assert.equal(await page.getByLabel('Follow-up date',{exact:true}).inputValue(),'2026-12-18');
+    assert.equal(await page.getByRole('button',{name:'Print saved prescription',exact:true}).count(),0);
     await page.getByLabel('Review status').selectOption('yes');
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.ok(document.reviewed_at);
     assert.match(document.history, /Onset and duration: two days/);
+    await page.getByRole('button',{name:'Consultation document'}).click();
+    await page.setViewportSize({width:390,height:844});
+    await page.getByLabel('Follow-up date',{exact:true}).scrollIntoViewIfNeeded();
+    assert.equal(await page.locator('#editorFields').evaluate(element => element.scrollWidth <= element.clientWidth),true);
+    await page.getByRole('button',{name:'Print saved prescription',exact:true}).click();
+    await page.emulateMedia({media:'print'});
+    const rxPrint = page.locator('#phc-case-print');
+    await rxPrint.getByText('Synthetic catalog medicine',{exact:true}).waitFor();
+    await rxPrint.getByText('Follow-up date 2026-12-18',{exact:true}).waitFor();
+    await rxPrint.getByText('Synthetic patient',{exact:true}).waitFor();
+    assert.equal((await page.pdf()).subarray(0,5).toString(),'%PDF-');
+    await page.emulateMedia({media:'screen'});
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await page.locator('#closeEditor').click();
+    await page.setViewportSize({width:1440,height:1000});
     await page.evaluate(()=>navigator.serviceWorker.ready);
     assert.deepEqual(await page.evaluate(()=>caches.keys()),[]);
     if (kentFile) {

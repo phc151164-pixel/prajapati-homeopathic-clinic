@@ -1074,6 +1074,146 @@
       allowsTranscription: () => scope() === 'record-transcribe', allowsUpload: () => scope() === 'upload'};
   }
 
+  function prescriptionEditor(saved, visit, ui) {
+    const panel = node('details');
+    panel.className = 'phc-prescription';
+    panel.open = Boolean(saved?.prescription?.length || saved?.follow_up_on);
+    const rows = node('div');
+    const controls = new Map();
+    const date = ui.field('follow_up_on', 'Follow-up date', 'date', saved?.follow_up_on);
+    date.querySelector('input').min = '2000-01-01';
+    date.querySelector('input').max = '2100-12-31';
+    const choices = node('select');
+    choices.setAttribute('aria-label', 'Select medicine from library');
+    choices.add(new Option('Select medicine', ''));
+    const filter = node('input');
+    filter.type = 'search';
+    filter.setAttribute('aria-label', 'Search medicine names');
+    filter.placeholder = 'Search medicine names';
+    const status = node('p');
+    status.setAttribute('role', 'status');
+    const pick = action('Add selected medicine', () => {
+      if (choices.value) addRow({name: choices.value})?.focus();
+    });
+    const manual = action('Add medicine manually', () => addRow()?.focus());
+    const potencies = node('datalist');
+    potencies.id = 'phc-potency-options';
+    for (const value of ['Q', '6X', '12X', '6C', '30C', '200C', '1M', 'LM1']) {
+      potencies.append(new Option(value, value));
+    }
+    function syncButtons() {
+      pick.disabled = !choices.value || controls.size >= 12;
+      manual.disabled = controls.size >= 12;
+    }
+    function addRow(entry = {}) {
+      if (controls.size >= 12) return;
+      const row = node('fieldset');
+      row.className = 'phc-prescription-row';
+      const name = ui.field('', 'Medicine name', 'text', entry.name);
+      const potency = ui.field('', 'Potency', 'text', entry.potency);
+      const days = ui.field('', 'Duration (days)', 'number', entry.days);
+      const directions = ui.field('', 'Directions (optional)', 'text', entry.directions);
+      const inputs = [name, potency, days, directions].map(label => label.querySelector('input'));
+      const [nameInput, potencyInput, daysInput, directionsInput] = inputs;
+      for (const input of inputs) input.removeAttribute('name');
+      for (const input of inputs.slice(0, 3)) input.required = true;
+      nameInput.maxLength = 150;
+      potencyInput.maxLength = 32;
+      potencyInput.setAttribute('list', potencies.id);
+      daysInput.min = '1';
+      daysInput.max = '3650';
+      daysInput.step = '1';
+      directionsInput.maxLength = 180;
+      const remove = action('Remove medicine', () => {
+        controls.delete(row);
+        row.remove();
+        syncButtons();
+        manual.focus();
+      });
+      row.append(node('legend', 'Prescription item'), name, potency, days, directions, remove);
+      controls.set(row, inputs);
+      rows.append(row);
+      syncButtons();
+      return nameInput;
+    }
+    let names = [];
+    function updateChoices() {
+      const query = normalize(filter.value.trim());
+      choices.replaceChildren(new Option('Select medicine', ''));
+      for (const name of names) {
+        if (normalize(name).includes(query)) choices.add(new Option(name, name));
+      }
+      syncButtons();
+    }
+    filter.addEventListener('input', updateChoices);
+    filter.addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      choices.focus();
+    });
+    choices.addEventListener('change', syncButtons);
+    let loading = false;
+    async function loadNames() {
+      if (!panel.open || loading || names.length) return;
+      loading = true;
+      try {
+        const result = await ui.api(endpoint + '?section=medicines&names=1');
+        names = Array.from(new Map(result.names.map(value => {
+          const name = value.trim();
+          const corrected = medicineNames.get(name.toUpperCase()) || name;
+          return [normalize(corrected), corrected];
+        })).values()).sort((a, b) => a.localeCompare(b, 'en'));
+        updateChoices();
+      } catch {
+        status.textContent = 'Medicine list could not load. You can enter the name manually.';
+      } finally {
+        loading = false;
+      }
+    }
+    for (const entry of saved?.prescription || []) addRow(entry);
+    syncButtons();
+    panel.append(node('summary', 'Prescription and follow-up'), filter, choices,
+      pick, manual, status, potencies, rows, date);
+    panel.addEventListener('toggle', () => { void loadNames(); });
+    if (panel.open) void loadNames();
+
+    if (saved?.prescription?.length && saved.reviewed_at) {
+      panel.append(action('Print saved prescription', () => {
+        const output = node('article');
+        output.id = 'phc-case-print';
+        output.hidden = true;
+        const logo = node('img');
+        logo.src = '/assets/phc-logo.webp';
+        logo.alt = 'PHC';
+        logo.width = 64;
+        output.append(logo, node('h2', 'Prajapati Homeopathic Clinic'), node('h3', 'Prescription'));
+        for (const value of [visit.patientName, visit.patientCode, visit.visit_date ? 'Visit date ' + visit.visit_date : '']) {
+          if (value) output.append(node('p', value));
+        }
+        const table = node('table');
+        table.className = 'phc-prescription-print';
+        const header = table.createTHead().insertRow();
+        for (const label of ['Medicine', 'Potency', 'Days', 'Directions']) header.append(node('th', label));
+        const body = table.createTBody();
+        for (const {name, potency, days, directions} of saved.prescription) {
+          const row = body.insertRow();
+          for (const value of [name, potency, days, directions || '—']) row.insertCell().textContent = value;
+        }
+        output.append(table);
+        if (saved.follow_up_on) output.append(node('p', 'Follow-up date ' + saved.follow_up_on));
+        if (saved.follow_up) output.append(node('p', saved.follow_up));
+        output.append(node('p', 'Clinician signature _______________________'));
+        document.getElementById(output.id)?.remove();
+        document.body.append(output);
+        window.addEventListener('afterprint', () => output.remove(), {once: true});
+        window.print();
+      }));
+    }
+    return {panel, values: () => Array.from(controls.values(), ([name, potency, days, directions]) => ({
+      name: name.value.trim(), potency: potency.value.trim(), days: days.valueAsNumber, directions: directions.value.trim()
+    }))};
+  }
+
   async function consultation(visit, ui, mode) {
     const sources = orderedRepertories(repertorySources);
     const request = ++consultationRequest;
@@ -1081,6 +1221,7 @@
       const {document: saved} = await ui.api(endpoint + '?section=consultation&visitId=' + visit.id);
       if (request !== consultationRequest) return;
       const consent = consultationConsent(Boolean(saved));
+      const prescription = prescriptionEditor(saved, visit, ui);
       const fields = [
         ui.field('history', 'Patient-reported history', 'textarea', saved?.history),
         ui.field('observations', 'Clinician observations', 'textarea', saved?.observations),
@@ -1545,7 +1686,8 @@
       const upload = consultationUpload(preview, ui, consent);
       const tools = [recorder, upload, transcript, translation];
       const review = [reviewTitle, importKent, liveStatus, confirmDrafts, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
-      const caseFields = [detail, fields[0], historyStatus, ...fields.slice(1), notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
+      const caseFields = [detail, fields[0], historyStatus, fields[1], prescription.panel, ...fields.slice(2),
+        notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
       if (mode === 'record') recorder.open = true;
       if (mode === 'upload') {
         upload.open = true;
@@ -1566,6 +1708,7 @@
       ui.modal('Consultation document', [consent.box, ...panels], values => ui.api(endpoint, {
         action: 'consultation', visitId: visit.id, version: saved?.version || 0,
         history: draftChart(values.history), observations: values.observations, follow_up: values.follow_up,
+        prescription: prescription.values(), follow_up_on: values.follow_up_on || null,
         consent: ['notes', 'record', 'record-transcribe', 'upload'].includes(values.consent),
         reviewed: values.reviewed === 'yes'
       }), {workspace: true});

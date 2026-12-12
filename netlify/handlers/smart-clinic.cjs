@@ -9,6 +9,23 @@ const sourceRubrics = require('../../docs/source-verified-rubrics.json');
 const rubricIds = new Set([repertory, boericke, ...sourceRubrics].flatMap(index => index.rubrics.map(rubric => rubric.id)));
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const consultationFields = ['history', 'observations', 'follow_up'];
+const referenceMedicineNames = [repertory, boericke, ...sourceRubrics].flatMap(index =>
+  index.rubrics.flatMap(rubric => (rubric.historicalMedicines || []).map(medicine => medicine.name)));
+
+function validFollowUp(date) {
+  if (date === null) return true;
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      date < '2000-01-01' || date > '2100-12-31') return false;
+  const parsed = new Date(date);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+function validPrescription(rows) {
+  return Array.isArray(rows) && rows.length <= 12 && rows.every(row =>
+    [row?.name, row?.potency, row?.directions].every(value => typeof value === 'string' && !/[\u0000-\u001f\u007f]/u.test(value)) &&
+    row.name.trim() && row.name.length <= 150 && row.potency.trim() && row.potency.length <= 32 &&
+    row.directions.length <= 180 && Number.isInteger(row.days) && row.days >= 1 && row.days <= 3650);
+}
 
 exports.enabled = () => process.env.PHC_SMART_CLINIC_ENABLED === 'true'
   && process.env.PHC_DASHBOARD_ENABLED === 'true'
@@ -43,6 +60,9 @@ exports.handler = async event => {
       }
       if (q.section === 'medicines') {
         const rows = await supa('phc_medicine_library?doctor_id=eq.' + user.id + '&select=medicines');
+        if (q.names === '1') {
+          return json(200, {names: [...(rows[0]?.medicines || []).map(row => row.name), ...referenceMedicineNames]});
+        }
         return json(200, {medicines: rows[0]?.medicines || []});
       }
       if (q.section === 'consultation' && uuid.test(q.visitId || '')) {
@@ -57,7 +77,7 @@ exports.handler = async event => {
     }
     if (event.httpMethod !== 'POST') return json(405, {error: 'Method not allowed.'});
     if (!sameOrigin(event)) return json(403, {error: 'Request origin not allowed.'});
-    if (Buffer.byteLength(event.body || '') > (['medicines', 'transcription'].includes(q.section) ? 2000000 : 38000)) return json(413, {error: 'Request too large.'});
+    if (Buffer.byteLength(event.body || '') > (['medicines', 'transcription'].includes(q.section) ? 2000000 : 65000)) return json(413, {error: 'Request too large.'});
     let body;
     try { body = JSON.parse(event.body); } catch { return json(400, {error: 'Invalid request.'}); }
     if (!body || typeof body !== 'object') return json(400, {error: 'Invalid request.'});
@@ -125,12 +145,26 @@ exports.handler = async event => {
     if (body.action === 'consultation' && typeof body.visitId === 'string' && uuid.test(body.visitId)
       && Number.isInteger(body.version) && body.version >= 0 && body.version < 2147483647
       && body.consent === true && typeof body.reviewed === 'boolean'
-      && consultationFields.every(field => typeof body[field] === 'string' && body[field].length <= 3000)
-      && consultationFields.some(field => body[field].trim())) {
-      const document = await supa('rpc/phc_save_consultation_document', 'POST', {
+      && consultationFields.every(field => typeof body[field] === 'string' && body[field].length <= 3000)) {
+      const structured = Object.hasOwn(body, 'prescription') || Object.hasOwn(body, 'follow_up_on');
+      const details = {};
+      if (structured) {
+        if (!validPrescription(body.prescription) || !validFollowUp(body.follow_up_on)) {
+          return json(400, {error: 'Enter a medicine, potency and whole number of days for each row. Check the follow-up date.'});
+        }
+        details.p_prescription = body.prescription.map(({name, potency, days, directions}) =>
+          ({name: name.trim(), potency: potency.trim(), days, directions: directions.trim()}));
+        details.p_follow_up_on = body.follow_up_on;
+      }
+      if (!consultationFields.some(field => body[field].trim()) &&
+          !details.p_prescription?.length && !details.p_follow_up_on && (!structured || body.version === 0)) {
+        return json(400, {error: 'Enter case notes, a medicine or a follow-up date.'});
+      }
+      const fn = structured ? 'phc_save_consultation_prescription' : 'phc_save_consultation_document';
+      const document = await supa('rpc/' + fn, 'POST', {
         p_actor: user.id, p_visit: body.visitId, p_version: body.version,
         p_history: body.history, p_observations: body.observations,
-        p_follow_up: body.follow_up, p_consent: body.consent, p_reviewed: body.reviewed
+        p_follow_up: body.follow_up, p_consent: body.consent, p_reviewed: body.reviewed, ...details
       });
       return json(200, {document});
     }
