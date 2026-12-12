@@ -157,7 +157,7 @@
   }
 
   const symptomVocabulary = [
-    [/स[िे]र\s*(?:में\s+|का\s+)?(?:(?:बहुत|तेज\u093c?)\s+)?(?:दर्द|पीड़ा)|\b(?:sar|sir|seer)\s*(?:me(?:in)?\s+|ka\s+)?(?:(?:bahut|bohut|tez)\s+)?dard\b|\bheadaches?\b/giu, 'head pain', 'Head'],
+    [/स[िे]र\s*(?:में\s+|का\s+)?(?:(?:बहुत|तेज\u093c?)\s+)?(?:दर्द|पीड़ा)|सर\s+(?:दर्द|पीड़ा)|\b(?:sar|sir|seer)\s*(?:me(?:in)?\s+|ka\s+)?(?:(?:bahut|bohut|tez)\s+)?dard\b|\bheadaches?\b/giu, 'head pain', 'Head'],
     [/ख[ााँं]+स[ीि](?:\s|[।,.!?;]|$)|(?:खाँस|खांस)(?:ना|ती|ता|ते)|\b(?:khans[iy]|khasi|khaansi|khaasi|cough(?:s|ing)?)\b/giu, 'cough', 'Cough'],
     [/दबाव|dabav|dabaav|pressing/giu, 'pressing'],
     [/दाहिनी तरफ|दाईं तरफ|dahini taraf|right side/giu, 'right'],
@@ -203,6 +203,9 @@
     ['obstinate', /ज़िद्दी|जिद्दी|\b(?:ziddi|jiddi|obstinate|stubborn)\b/iu],
     ['quarrelsome', /झगड़ालू|झगडालू|\b(?:jhagdalu|jhagdaalu|quarrelsome)\b/iu]
   ];
+  const constipationWording = /कब्[ज़ज]|क़ब्[ज़ज]|क[ॉो]?[ंन्]*स[तट्]+[िी]प[ेै]श[न्]+|\b(?:kab[sz]|qabz|constipat\w*)\b/iu;
+  const unsuccessfulBowelMovement = /(?:मल|स्टूल|पाखाना|शौच)\s*(?:भी\s*)?न(?:हीं|ही)\s*(?:आ|हो|निकल)|\b(?:no bowel movements?|no stools?|(?:cannot|can['’]t) (?:pass (?:a )?stool|have a bowel movement))\b/iu;
+  const unsuccessfulFresh = /फ्रेश\s+न(?:हीं|ही)\s+हो\s*पा?[तट]/iu;
   const chapterVocabulary = [
     ['Vertigo', 'vertigo', /चक्कर|(?:सिर|कमरा|दुनिया)\s+घूमत|\b(?:chakkar|dizzy|dizziness|vertigo|room (?:is )?spinning)\b/iu],
     ['Eye', 'pain', /आँख(?:ों)?\s*(?:में\s*)?दर्द|आंख(?:ों)?\s*(?:में\s*)?दर्द|\b(?:eye pain|aankh (?:mein |me )?dard)\b/iu],
@@ -224,10 +227,10 @@
     ['Stomach', 'eructations', /डकार|\b(?:dakaar|dakar|belch\w*|burp\w*|eructations?)\b/iu],
     ['Stomach', 'vomiting', /उल्?टी(?!\s*(?:जैसा|की इच्छा|आने जैसा))|\b(?:ulti|vomit(?:ed|ing|s)?|throw(?:ing)? up|threw up)\b/iu],
     ['Stomach', 'thirst', /प्यास|प्‍यास|\b(?:pyaas|pyas|thirsty|thirst)\b/iu],
-    ['Abdomen', 'pain', /पेट\s*(?:में\s*)?दर्द|\b(?:abdominal pain|belly pain|stomachache|pet (?:mein |me )?dard)\b/iu],
-    ['Rectum', 'constipation', /कब्[ज़ज]|क़ब्[ज़ज]|\b(?:kab[sz]|qabz|constipat\w*)\b/iu],
-    ['Rectum', 'diarrh', /दस्त|पतल[ेा]\s*(?:मल|दस्त)|\b(?:dast|loose motions?|diarrh[oe]+a)\b/iu],
-    ['Stool', 'hard', /सख्त\s*मल|कड़ा\s*मल|\b(?:hard stools?|sakht mal)\b/iu],
+    ['Abdomen', 'pain', /पेट\s*(?:(?:में|का)\s*)?(?:(?:बहुत|काफी|काफ़ी|ज़्यादा|ज्यादा|तेज़|तेज|अधिक)\s+)*(?:दर्द|पीड़ा)|\b(?:abdominal pain|belly pain|stomachache|pet (?:mein |me )?(?:(?:bahut|bohot|zyada|tez) )*dard)\b/iu],
+    ['Rectum', 'constipation', constipationWording],
+    ['Rectum', 'diarrh', /दस्त|पतल[ेा]\s*(?:मल|दस्त)|लू[ज़ज]\u093c?\s*मोशन|मुझे\s+(?:(?:एकदम|ईकदम|अचानक)(?:\s+से)?\s+)?लू[ज़ज]\u093c?\s+(?:हो|आ)|\b(?:dast|loose motions?|diarrh[oe]+a)\b/iu],
+    ['Stool', 'hard', /(?:सख्त|सख़्त|कड़[ाे])\s*मल|(?:स्टूल|मल|पाखाना)(?:\s+(?:जो|है|व[हो]|काफी|काफ़ी|बहुत|ज़्यादा|ज्यादा)){0,6}\s+(?:टाइट|सख्त|सख़्त|हार्ड|कड़ा)|\b(?:hard stools?|stools? (?:is |are |comes? out )?(?:very )?hard|sakht mal)\b/iu],
     ['Bladder', 'urging frequent', /बार[ -]*बार\s*(?:पेशाब|मूत्र)|\b(?:frequent urination|baar baar peshab)\b/iu],
     ['Kidneys', 'pain', /गुर्द[ेो]\s*(?:में\s*)?दर्द|\b(?:kidney pain|gurde (?:mein |me )?dard)\b/iu],
     ['Prostate gland', 'swelling', /प्रोस्टेट\s*(?:में\s*|की\s*)?सूजन|\b(?:swollen prostate|prostate swelling)\b/iu],
@@ -257,6 +260,7 @@
   ];
   // Here absence describes a symptom in its own right; it is not a positive match for the opposite symptom.
   const absenceVocabulary = [
+    ['Rectum', 'constipation', unsuccessfulBowelMovement],
     ['Stomach', 'appetite wanting', /भूख\s*न(?:हीं|ही)\s*(?:लग|है)|\b(?:bhookh? (?:nahi|nahin|nhi) lag\w*|no appetite|loss of appetite)\b/iu],
     ['Stomach', 'thirstless', /प्यास\s*न(?:हीं|ही)\s*(?:लग|है)|\b(?:pyaa?s (?:nahi|nahin|nhi) lag\w*|no thirst|thirstless)\b/iu],
     ['Sleep', 'sleeplessness', /नींद\s*न(?:हीं|ही)\s*(?:आ|लग)|\b(?:neend (?:nahi|nahin|nhi) aa\w*|(?:cannot|can['’]t) sleep)\b/iu],
@@ -284,7 +288,8 @@
   function chapterHits(text) {
     const absence = absenceVocabulary.filter(([, , pattern]) => pattern.test(text));
     const remaining = absence.reduce((value, [, , pattern]) => value.replace(pattern, ' '), text);
-    const hits = chapterVocabulary.filter(([, , pattern]) => pattern.test(remaining));
+    const hits = chapterVocabulary.filter(([, , pattern]) => pattern.test(remaining) &&
+      (pattern !== constipationWording || !absence.some(([, term]) => term === 'constipation')));
     // “Nausea” and “feel like vomiting” can describe the same sensation.
     if (hits.some(([, term]) => term === 'nausea') &&
         /\bfeel like vomiting\b|उल्?टी\s*(?:जैसा|की इच्छा|आने जैसा)/iu.test(remaining)) {
@@ -337,11 +342,14 @@
   function unresolvedNegation(text) {
     // In a phrase like “ध्यान नहीं लगता”, the negative is part of the reported difficulty.
     if (!negation.test(text)) return false;
+    const bowelContext = constipationWording.test(text) ? text.replace(unsuccessfulFresh, ' ') : text;
     const afterKnownDifficulties = mindVocabulary.reduce((rest, [term, pattern]) =>
-      mindDifficultyPhrases.has(term) ? rest.replace(pattern, ' ') : rest, text);
+      mindDifficultyPhrases.has(term) ? rest.replace(pattern, ' ') : rest, bowelContext);
     return negation.test(absenceVocabulary.reduce((rest, [, , pattern]) => rest.replace(pattern, ' '), afterKnownDifficulties));
   }
-  const clauseBoundary = /\s*(?:[,，]|(?<![\p{L}\p{M}])(?:and also|साथ ही|(?<!इसके )साथ में|and|aur|और|तथा|or(?=\s+[^,]+\bbhi\b))(?![\p{L}\p{M}]))\s*/iu;
+  // Transcripts can restart a complaint without punctuation or a conjunction.
+  const clauseBoundary = /\s*(?:[,，]|(?<![\p{L}\p{M}])(?:and also|साथ ही|(?<!इसके )साथ में|and|aur|और|तथा|or(?=\s+[^,]+\bbhi\b))(?![\p{L}\p{M}]))\s*|\s+(?=(?:कई\s+बा?र|कभी\s+कभी|मेरे\s+को|मुझे|इसकी\s+वजह\s+से|इसके\s+कारण|sometimes|occasionally|as a result|because of this)(?![\p{L}\p{M}]))/iu;
+  const timeBeforePatient = /^(?:कई\s+बा?र|कभी\s+कभी)\s+(?=(?:मुझे|मेरे\s+को)\s)/u;
   const contrastBoundary = /\s*,?\s+(?:लेकिन|मगर|परंतु|lekin|magar|but)\s+/iu;
   const ambiguousCold = /^(?:(?:मुझे|mujhe|i have)\s+)?(?:सर्दी|ठंड|sardi|sardee|thand|cold)(?:\s+(?:है|hai|hoti hai|होती है))?[.!।]?$/iu;
   const normalizePhrase = text => text.normalize('NFC').replace(/[\u200c\u200d]/gu, '').replace(/[^\S\n]+/gu, ' ');
@@ -358,7 +366,13 @@
       (hasHead.test(text) || findTerms(headLocations, text).length > 0 ||
         findTerms(extremityLocations, text).length > 0);
   }
-  const relativeClause = /^(?:when|while|during|with)\b|^(?:जब|जैसे ही)\s/u;
+  const relativeClause = /^(?:when|while|during|with)\b|^(?:जब|जैसे ही|भले)\s/iu;
+  const complaintAssertion = /(?<![\p{L}\p{M}])(?:है|हैं|हूँ|हूं|था|थी|थे|रहता|रहती|राहटा|लगता|लगती|लगते|आता|आती|होता|होती|पड़ता|पदता|पड़ती)(?![\p{L}\p{M}])|\b(?:i (?:have|feel|get)|it (?:is|hurts)|hai|rehta|hota|lagta)\b/iu;
+  function needsColdClarification(text) {
+    return ambiguousCold.test(text.trim()) ||
+      /(?:मुझे|मेरे\s+को)\s+(?:अक्सर\s+)?(?:सर्दी|ठंड|ठण्ड)(?![\p{L}\p{M}])/u.test(text);
+  }
+
   function transcriptExcerpts(text) {
     const excerpts = [];
     const sentences = text.match(/[^.!?।॥;\n]+[?]?/gu) || [];
@@ -367,20 +381,29 @@
       return !uncertain.test(sentence) && !emotionQuestion.test(sentence.trim()) && parts.every(hasSymptom) ? parts : [sentence];
     });
     for (const sentence of clauses.map(part => part.trim()).filter(Boolean)) {
-      // A qualifier such as “and pressure” belongs to the preceding symptom.
-      // Keep negated lists together so an uncertain negation cannot turn into an affirmed symptom.
-      if (unresolvedNegation(normalizePhrase(sentence)) || uncertain.test(sentence) || emotionQuestion.test(sentence)) {
+      // Questions stay intact. Within a patient statement, split explicit complaints before applying negation.
+      if (sentence.endsWith('?') || emotionQuestion.test(sentence)) {
         excerpts.push(sentence);
         continue;
       }
       let cursor = 0;
       for (const boundary of sentence.matchAll(new RegExp(clauseBoundary, 'giu'))) {
         const before = sentence.slice(cursor, boundary.index).trim();
-        const after = sentence.slice(boundary.index + boundary[0].length).split(clauseBoundary)[0].trim();
-        if (!relativeClause.test(normalize(after)) && hasSymptom(before) && hasSymptom(after)) {
-          excerpts.push(before);
-          cursor = boundary.index + boundary[0].length;
-        }
+        const end = boundary.index + boundary[0].length;
+        const next = sentence.slice(end);
+        // Keep a time marker with the patient phrase that follows it.
+        const timePrefix = next.match(timeBeforePatient)?.[0] || '';
+        const after = (timePrefix + next.slice(timePrefix.length).split(clauseBoundary)[0]).trim();
+        if (!after || relativeClause.test(after) ||
+            !(hasSymptom(before) || needsColdClarification(before)) ||
+            !(hasSymptom(after) || needsColdClarification(after))) continue;
+        const beforeContext = normalizePhrase(before);
+        const afterContext = normalizePhrase(after);
+        if ((unresolvedNegation(beforeContext) || unresolvedNegation(afterContext) ||
+            uncertain.test(before) || uncertain.test(after)) &&
+            !(complaintAssertion.test(before) && complaintAssertion.test(after))) continue;
+        excerpts.push(before);
+        cursor = end;
       }
       excerpts.push(sentence.slice(cursor).trim());
     }
@@ -755,7 +778,7 @@
   };
   const allRepertories = Object.keys(sourceNames);
   const orderedRepertories = (preferred = []) => [...new Set([...preferred.filter(Boolean), ...allRepertories])];
-  const fullKentChapters = new Set(['Mind', 'Cough', 'Extremities']);
+  const fullKentChapters = new Set(['Mind', 'Cough', 'Extremities', 'Abdomen', 'Rectum', 'Stool']);
   function kentIndexHint(chapter, sources) {
     return sources?.includes('Kent') === false
       ? 'Select Kent in Repertory sources on the Overview to search ' + chapter + '.'
@@ -1298,7 +1321,10 @@
           const body = table.createTBody();
           for (const [i, {excerpt, terms, chapter, relatedOnly}] of excerpts.entries()) {
             const row = body.insertRow();
-            for (const value of [excerpt, terms || 'English terms need review']) row.insertCell().textContent = value;
+            row.insertCell().textContent = excerpt;
+            const symptom = row.insertCell();
+            symptom.append(node('span', terms === 'diarrh' ? 'diarrhoea' : terms || 'English terms need review'));
+            if (chapter) symptom.append(node('br'), node('small', chapter));
             const candidates = node('ul');
             const {matches: rubrics, total, broader, fullKent, draftRubric} = matches[i];
             if (broader) candidates.append(node('li', 'Broader source rubrics. Check the missing qualifier.'));
@@ -1353,7 +1379,9 @@
               candidates.append(item);
             }
             if (!rubrics.length) {
-              const note = !terms ? 'Review the wording or use the chapter browser to find a rubric.'
+              const note = !terms ? needsColdClarification(excerpt)
+                ? 'Clarify whether this means nasal cold symptoms or feeling cold.'
+                : 'Review the wording or use the chapter browser to find a rubric.'
                 : !fullKent && fullKentChapters.has(chapter)
                   ? kentIndexHint(chapter, sources)
                   : 'No matching source rubric. Review the excerpt or revise the search terms.';

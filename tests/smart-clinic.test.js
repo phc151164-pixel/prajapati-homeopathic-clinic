@@ -233,6 +233,32 @@ test('transcript search separates additional Kent chapters and keeps unclear exc
   }
 });
 
+test('unpunctuated Hindi dictation separates abdominal pain, hand pain, bowel changes and headache', () => {
+  const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  const excerpts = transcriptExcerpts('कभी पेट में तेज दर्द रहता है मेरे को दाहिने हाथ में दर्द है और दस्त लगते हैं ' +
+    'कभी कभी मुझे मल बहुत सख्त आता है कई बर मुझे ईकदम से लूज हो जाता है और फिर कंसतीपेशन हो जाता है ' +
+    'दो दिन तक फ्रेश नहीं हो पता इसके कारण सर दर्द होता है और मुझे सर्दी रहती है। मैं महीने में मुझे');
+  assert.deepEqual(excerpts.map(rubricSearchContext), [
+    {terms:'pain', chapter:'Abdomen'},
+    {terms:'pain hand right', chapter:'Extremities', broaderTerms:'pain hand'},
+    {terms:'diarrh', chapter:'Rectum'},
+    {terms:'hard', chapter:'Stool'},
+    {terms:'diarrh', chapter:'Rectum'},
+    {terms:'constipation', chapter:'Rectum'},
+    {terms:'head pain', chapter:'Head'},
+    {terms:'', chapter:''},
+    {terms:'', chapter:''},
+  ]);
+  assert.match(excerpts[3], /^कभी कभी मुझे/u);
+  assert.match(excerpts[5], /दो दिन तक फ्रेश नहीं हो पता/u);
+  assert.equal(excerpts[6], 'इसके कारण सर दर्द होता है');
+  assert.deepEqual(rubricSearchContext('सीधे हाथ पे बहुत दर्द रहता है'), {terms:'pain hand', chapter:'Extremities'});
+  assert.deepEqual(transcriptExcerpts('पेट में दर्द और खाँसी नहीं है').map(rubricSearchContext), [{terms:'',chapter:''}]);
+  assert.deepEqual(transcriptExcerpts('पेट में दर्द है और दो दिनों से शौच नहीं हो पाया').map(rubricSearchContext), [
+    {terms:'pain', chapter:'Abdomen'}, {terms:'constipation', chapter:'Rectum'},
+  ]);
+});
+
 test('Hindi and Hinglish Mind excerpts use English Kent headings independently', () => {
   const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
   const contexts = text => transcriptExcerpts(text).map(rubricSearchContext);
@@ -252,10 +278,12 @@ test('Hindi and Hinglish Mind excerpts use English Kent headings independently',
   assert.deepEqual(contexts('याद नहीं रहता और उदासीन रहता हूँ।'), [
     {terms:'forgetful', chapter:'Mind'}, {terms:'indifference', chapter:'Mind'}
   ]);
-  for (const text of ['डर नहीं लगता', 'शायद गुस्सा आता है', 'Do you feel anxious?', 'गुस्सा डर',
-    'ध्यान नहीं लगता और खाँसी नहीं है']) {
+  for (const text of ['डर नहीं लगता', 'शायद गुस्सा आता है', 'Do you feel anxious?', 'गुस्सा डर']) {
     assert.deepEqual(contexts(text), [{terms:'',chapter:''}]);
   }
+  assert.deepEqual(contexts('ध्यान नहीं लगता और खाँसी नहीं है'), [
+    {terms:'concentration difficult', chapter:'Mind'}, {terms:'', chapter:''}
+  ]);
 });
 
 test('spoken feelings retain timing and context in Mind search and history', () => {

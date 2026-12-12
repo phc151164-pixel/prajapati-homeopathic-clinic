@@ -267,6 +267,20 @@ const srv = http.createServer(async (req,res) => {
     const matchingHead = page.getByLabel('Live historical study chart')
       .getByRole('row').filter({hasText:'head pain'}).getByRole('button').first();
     assert.match(await matchingHead.innerText(), /Boericke/);
+    await page.getByLabel('Patient-reported history').fill(
+      'पेट में तेज दर्द रहता है मेरे को हाथ में दर्द है और दस्त लगते हैं कई बार मुझे स्टूल टाइट आता है ' +
+      'कई बार मुझे लूज हो जाता है और कंसतीपेशन हो जाता है दो दिन तक फ्रेश नहीं हो पाता इसके कारण सर दर्द होता है और मुझे सर्दी रहती है'
+    );
+    await page.getByRole('button',{name:'Analyze case notes and transcript',exact:true}).click();
+    const study = page.getByLabel('Live historical study chart');
+    await study.getByText('Clarify whether this means nasal cold symptoms or feeling cold.',{exact:true}).waitFor();
+    const symptoms = study.locator('tbody tr > td:nth-child(2)');
+    assert.deepEqual(await symptoms.locator('span').allTextContents(),
+      ['pain','pain hand','diarrhoea','hard','diarrhoea','constipation','head pain','English terms need review']);
+    assert.deepEqual(await symptoms.locator('small').allTextContents(),
+      ['Abdomen','Extremities','Rectum','Stool','Rectum','Rectum','Head']);
+    assert.match(await study.locator('tbody tr').nth(6).getByRole('button').first().innerText(), /Boericke/);
+    assert.equal(await study.getByRole('button',{name:'Search source scans',exact:true}).count(), 7);
     const rubricSource = page.getByLabel('Rubric source');
     const historicalSearch = page.getByLabel('Search historical rubrics');
     await rubricSource.selectOption('Knerr');
