@@ -118,7 +118,7 @@ const srv = http.createServer(async (req,res) => {
   }
   const requestPath = url.pathname === '/admin' ? '/admin.html' : url.pathname;
   const file = path.resolve(publicRoot, '.' + requestPath);
-  const type = {'.pdf':'application/pdf','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.webp':'image/webp','.png':'image/png'}[path.extname(file)];
+  const type = {'.pdf':'application/pdf','.json':'application/json','.gz':'application/gzip','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.webp':'image/webp','.png':'image/png'}[path.extname(file)];
   if (file.startsWith(publicRoot + path.sep) && type && fs.existsSync(file) && fs.statSync(file).isFile()) {
     res.writeHead(200,{'content-type':type,...(file.endsWith('admin.html')?{'content-security-policy':csp}:{})});
     return res.end(fs.readFileSync(file));
@@ -239,6 +239,18 @@ const srv = http.createServer(async (req,res) => {
     assert.ok(caseNotes.x < recording.x && recording.x < rubricReview.x);
     await page.getByRole('button',{name:'Search repertory',exact:true}).click();
     await page.getByLabel('Search historical rubrics').waitFor();
+    if (fs.existsSync(path.join(publicRoot, 'assets/repertory-text/gentry-1.json.gz'))) {
+      await page.getByText('Search six historical repertories', {exact:true}).click();
+      await page.getByLabel('Historical repertory').locator('option').last().waitFor({state:'attached'});
+      assert.equal(await page.getByLabel('Historical repertory').locator('option').count(), 6);
+      await page.getByLabel('Historical repertory').selectOption({label:'Gentry · The Concordance Repertory (1890–1892, Wellcome catalogue)'});
+      assert.equal(await page.getByRole('list', {name:/Gentry.*volumes/}).getByRole('link', {name:'PDF',exact:true}).count(), 6);
+      const sourceQuery = page.getByLabel('Search repertory source text');
+      await sourceQuery.fill('fear');
+      await sourceQuery.press('Enter');
+      await page.getByRole('link', {name:'Open source volume',exact:true}).first().waitFor();
+      await page.getByText('Search six historical repertories', {exact:true}).click();
+    }
     await page.getByLabel('Patient-reported history').fill('Headache and cough.');
     await page.getByRole('button',{name:'Analyze case notes and transcript',exact:true}).click();
     await page.getByLabel('Live historical study chart').getByText('head pain',{exact:true}).waitFor();

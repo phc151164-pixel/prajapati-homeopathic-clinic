@@ -555,10 +555,41 @@
     return maximum;
   }
 
+  function scanTextMatches(pages, query, limit = 10) {
+    const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    const stopWords = ['a', 'an', 'the', 'of', 'to', 'in', 'is', 'with'];
+    const terms = [...new Set(words.filter(word => !stopWords.includes(word)))];
+    if (!terms.length || terms.length > 10) return [];
+    const pattern = new RegExp('(?<![\\p{L}\\p{N}])' + terms.reduce((a, b) => a.length >= b.length ? a : b) +
+      '(?![\\p{L}\\p{N}])', 'giu');
+    const checks = terms.map(term => new RegExp('(?<![\\p{L}\\p{N}])' + term +
+      '(?![\\p{L}\\p{N}])', 'iu'));
+    const exact = new RegExp('(?<![\\p{L}\\p{N}])' + words.join(' +') + '(?![\\p{L}\\p{N}])', 'iu');
+    const matches = [];
+    for (const [leaf, printedPage, content] of pages) {
+      for (const match of content.matchAll(pattern)) {
+        const offset = match.index;
+        const nearby = content.slice(Math.max(0, offset - 90), offset + 130);
+        if (!checks.every(check => check.test(nearby))) continue;
+        const score = exact.test(nearby) ? 1 : 0;
+        const duplicate = matches.findIndex(item => item.content === content && Math.abs(item.offset - offset) < 180);
+        if (duplicate !== -1) {
+          if (matches[duplicate].score >= score) continue;
+          matches.splice(duplicate, 1);
+        }
+        if (matches.length >= limit && score <= matches.at(-1).score) continue;
+        matches.push({leaf, printedPage, content, offset, score});
+        matches.sort((a, b) => b.score - a.score);
+        if (matches.length > limit) matches.pop();
+      }
+    }
+    return matches;
+  }
+
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
       medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
-      translationParts, kentPathQuery, reportedHistoryDraft, mergeReportedHistory};
+      translationParts, kentPathQuery, reportedHistoryDraft, mergeReportedHistory, scanTextMatches};
     return;
   }
 
@@ -2234,9 +2265,153 @@
     return guide;
   }
 
+  function repertorySourceSearch() {
+    const panel = node('details');
+    panel.className = 'card';
+    const form = node('form');
+    const source = node('select');
+    const query = node('input');
+    query.type = 'search';
+    query.maxLength = 120;
+    const sourceLabel = node('label', 'Historical repertory');
+    const queryLabel = node('label', 'Search repertory source text');
+    sourceLabel.append(source);
+    queryLabel.append(query);
+    const submit = node('button', 'Search source text');
+    const status = node('p');
+    status.setAttribute('role', 'status');
+    const volumeList = node('ul');
+    const results = node('ul');
+    let catalog;
+    let searchVersion = 0;
+    let loading = false;
+    const index = new Map();
+
+    function scanLink(label, url) {
+      const link = node('a', label);
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      return link;
+    }
+
+    function showVolumes() {
+      searchVersion++;
+      results.replaceChildren();
+      const book = catalog[Number(source.value)];
+      status.textContent = book.credit;
+      volumeList.replaceChildren(...book.volumes.map(volume => {
+        const row = node('li', volume.title + ' · ');
+        row.append(scanLink('Open scan', volume.scan), ' · ', scanLink('PDF', volume.pdf),
+          ' · ', scanLink('Catalogue', volume.source));
+        return row;
+      }));
+      volumeList.setAttribute('aria-label', book.title + ' volumes');
+    }
+
+    function loadVolume(volume) {
+      if (!index.has(volume.id)) {
+        const url = '/assets/repertory-text/' + volume.id + '.json.gz?v=1';
+        index.set(volume.id, (async () => {
+          const response = await fetch(url);
+          if (!response.ok || !response.body) throw Error('Source text unavailable.');
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (bytes[0] !== 31 || bytes[1] !== 139) return JSON.parse(new TextDecoder().decode(bytes));
+          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+          return new Response(stream).json();
+        })().catch(error => {
+          index.delete(volume.id);
+          throw error;
+        }));
+      }
+      return index.get(volume.id);
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!catalog) return;
+      const raw = query.value.trim();
+      const english = /[\u0900-\u097f]/u.test(raw) ? englishSearchTerms(raw) : raw;
+      results.replaceChildren();
+      const version = ++searchVersion;
+      if (english.length < 2) {
+        status.textContent = raw ? 'Enter an English term or a recognised Hindi symptom.' : 'Enter a search term.';
+        return;
+      }
+      if ((english.match(/[\p{L}\p{N}]+/gu) || []).length > 10) {
+        status.textContent = 'Search with up to ten words for one symptom or rubric.';
+        return;
+      }
+      const book = catalog[Number(source.value)];
+      status.textContent = 'Searching ' + book.name + '…';
+      const scans = await Promise.allSettled(book.volumes.map(async volume => ({
+        volume,
+        matches: scanTextMatches(await loadVolume(volume), english)
+      })));
+      if (version !== searchVersion || !panel.isConnected) return;
+      const failures = scans.filter(result => result.status === 'rejected').length;
+      const hits = scans.flatMap(result => result.status === 'fulfilled'
+        ? result.value.matches.map(match => ({...match, volume: result.value.volume})) : []);
+      hits.sort((a, b) => b.score - a.score);
+      status.textContent = (english !== raw ? 'English lookup: ' + english + '. ' : '') +
+        (hits.length ? 'Showing ' + Math.min(hits.length, 30) + ' OCR matches.' : 'No OCR matches found.') +
+        (failures ? ' ' + failures + ' volume(s) could not be searched. Search again to retry.' : '');
+      for (const {volume, leaf, printedPage, content, offset} of hits.slice(0, 30)) {
+        const page = printedPage !== null ? ' · Printed page ' + printedPage
+          : leaf !== null ? ' · Scan page ' + (leaf + 1) : '';
+        const reference = volume.title + page;
+        const item = node('li');
+        const context = node('details');
+        const start = Math.max(0, offset - 150);
+        const end = Math.min(content.length, offset + 220);
+        item.append(node('strong', reference), node('p', (start ? '…' : '') + content.slice(start, end) +
+          (end < content.length ? '…' : '')));
+        context.append(node('summary', leaf === null ? 'Read surrounding OCR text' : 'Read page OCR'),
+          node('p', leaf === null ? content.slice(Math.max(0, offset - 530), offset + 570) : content));
+        const link = leaf === null ? volume.scan : volume.scan + '/page/n' + leaf + '/mode/1up';
+        item.append(context, scanLink(leaf === null ? 'Open source volume' : 'Open exact source page', link));
+        results.append(item);
+      }
+    });
+    source.addEventListener('change', showVolumes);
+    panel.addEventListener('toggle', async () => {
+      if (!panel.open || catalog || loading) return;
+      loading = true;
+      try {
+        const response = await fetch('/assets/repertory-sources.json?v=1');
+        if (!response.ok) throw Error('Source catalogue unavailable.');
+        catalog = await response.json();
+        source.replaceChildren(...catalog.map((book, i) =>
+          new Option(book.title + ' (' + book.edition + ')', i)));
+        showVolumes();
+        submit.disabled = false;
+        if (query.value.trim()) form.requestSubmit();
+      } catch {
+        status.textContent = 'The source catalogue could not be loaded. Close and reopen this panel to retry.';
+      } finally {
+        loading = false;
+      }
+    });
+    submit.disabled = true;
+    form.append(sourceLabel, queryLabel, submit);
+    panel.append(node('summary', 'Search six historical repertories'),
+      node('p', 'Search source OCR and check the scan. OCR matches are for historical reference.'),
+      form, status, volumeList, results);
+    return {
+      panel,
+      openWith(terms) {
+        panel.open = true;
+        query.value = terms;
+        query.focus();
+        if (catalog && terms) form.requestSubmit();
+      }
+    };
+  }
+
   async function repertorisation(container, api, transcript, options = {}) {
     const data = options.data || await api(endpoint + '?section=library');
     const entries = studyEntries(data);
+    const sourceSearch = repertorySourceSearch();
     const sessionStudy = Boolean(transcript);
     const saved = new Map((sessionStudy ? [] : data.progress).map(item => [item.book_id, item]));
     const selected = options.selection || new Map(entries.filter(entry => saved.get(entry.id)?.bookmarked)
@@ -2355,7 +2530,7 @@
           if (english.value.trim() !== englishSearchTerms(symptom.value)) reviewBroaderTerms = undefined;
           input.value = english.value.trim() || symptom.value.trim();
           void renderResults();
-        }), reviewNotice);
+        }), action('Search historical source text', () => sourceSearch.openWith(english.value.trim())), reviewNotice);
     }
     const selection = node('ul');
     const chart = node('table');
@@ -2616,7 +2791,8 @@
     refreshTranscript();
     refreshIndex();
     container.replaceChildren(panel);
-    if (!sessionStudy) container.prepend(kentPrivateReader(), boerickeOcrReader(), studyWorkflow());
+    if (!sessionStudy) container.prepend(sourceSearch.panel, kentPrivateReader(), boerickeOcrReader(), studyWorkflow());
+    else panel.append(sourceSearch.panel);
     return {refreshTranscript, refreshIndex, review: reviewExcerpt, add: addRubric, addBatch: addRubrics,
       focusSearch: () => input.focus()};
   }

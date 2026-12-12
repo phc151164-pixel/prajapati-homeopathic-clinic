@@ -3,6 +3,12 @@
   publish = "public"
   functions = "netlify/functions"
 
+[context.deploy-preview]
+  command = "node scripts/stamp-deploy-context.cjs && node scripts/build-transcription.cjs && python3 scripts/build-repertory-sources.py"
+
+[context.branch-deploy]
+  command = "node scripts/stamp-deploy-context.cjs && node scripts/build-transcription.cjs && python3 scripts/build-repertory-sources.py"
+
 [build.environment]
   ONNXRUNTIME_NODE_INSTALL_CUDA = "skip"
 

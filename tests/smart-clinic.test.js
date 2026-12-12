@@ -414,3 +414,17 @@ test('historical totals sort by distinct rubric coverage and verified grades wit
     {source:'Boericke',edition:'Boericke scan',selected:1,rows:[{name:'Alpha',matched:1,graded:1,total:1}]}
   ]);
 });
+
+test('repertory source text keeps query words together and preserves scan references', () => {
+  const {scanTextMatches} = require('../public/assets/smart-clinic.js');
+  const pages = [
+    [287, 274, 'Pains while coughing. A cough at bedtime.'],
+    [288, 275, 'Cough with a sharp pain and a persistent cough.'],
+    [289, 276, 'Pain and cough occur in this example.'],
+    [290, 277, 'Pain ' + 'unrelated '.repeat(30) + 'cough'],
+    [null, null, 'Pain and cough in volume-level OCR.']
+  ];
+  const matches = scanTextMatches(pages, 'pain and cough', 2);
+  assert.deepEqual(matches.map(({leaf, printedPage}) => [leaf, printedPage]), [[289, 276], [null, null]]);
+  assert.deepEqual(scanTextMatches(pages, 'unknown phrase'), []);
+});

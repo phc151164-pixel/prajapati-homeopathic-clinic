@@ -1,0 +1,207 @@
+[
+  {
+    "name": "Kent",
+    "title": "Kent · Repertory of the Homoeopathic Materia Medica",
+    "edition": "1897–1899",
+    "credit": "Wellcome Collection · Public Domain Mark",
+    "volumes": [
+      {
+        "id": "kent-1",
+        "title": "Volume 1",
+        "source": "https://wellcomecollection.org/works/aguw48nw",
+        "scan": "https://wellcomecollection.org/works/aguw48nw/items?manifest=1",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b20416234_001",
+        "input": "b20416234_001.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b20416234_001"
+        ],
+        "sha256": "8c5bf1bc7cac5bc2afd0f71f10ba89e73ffb2b7db4bf17b5e1675472710718be"
+      },
+      {
+        "id": "kent-2",
+        "title": "Volume 2",
+        "source": "https://wellcomecollection.org/works/aguw48nw",
+        "scan": "https://wellcomecollection.org/works/aguw48nw/items?manifest=2",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b20416234_002",
+        "input": "b20416234_002.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b20416234_002"
+        ],
+        "sha256": "ab2f6e29829c9a33ffc07a421584cd8f8de3a2df3e887482458be55b795e69de"
+      }
+    ]
+  },
+  {
+    "name": "Boericke",
+    "title": "Boericke · Pocket Manual and Repertory",
+    "edition": "1927, ninth edition",
+    "credit": "Internet Archive scan · Edition catalogued by the National Library of Medicine",
+    "volumes": [
+      {
+        "id": "boericke",
+        "title": "Repertory, printed pages 689–979",
+        "source": "https://www.ncbi.nlm.nih.gov/nlmcatalog/198808",
+        "scan": "https://archive.org/details/bwb_T4-AVD-810",
+        "pdf": "https://archive.org/download/bwb_T4-AVD-810/bwb_T4-AVD-810.pdf",
+        "input": "bwb_T4-AVD-810_djvu.xml",
+        "ocr": [
+          "https://archive.org/download/bwb_T4-AVD-810/bwb_T4-AVD-810_djvu.xml",
+          "https://ia600905.us.archive.org/8/items/bwb_T4-AVD-810/bwb_T4-AVD-810_djvu.xml",
+          "https://ia800905.us.archive.org/8/items/bwb_T4-AVD-810/bwb_T4-AVD-810_djvu.xml"
+        ],
+        "sha256": "045f61dac10663bc1f1297cd01939b242527e6d50e3ce275dd79f239bb9c17b3",
+        "leafRange": [
+          702,
+          992
+        ],
+        "printedOffset": -13
+      }
+    ]
+  },
+  {
+    "name": "Bönninghausen",
+    "title": "Bönninghausen · Therapeutic Pocket-Book",
+    "edition": "1847, Hempel translation",
+    "credit": "Wellcome Collection · Public Domain Mark",
+    "volumes": [
+      {
+        "id": "bonninghausen",
+        "title": "Whole volume",
+        "source": "https://wellcomecollection.org/works/x7jfjgek",
+        "scan": "https://wellcomecollection.org/works/x7jfjgek/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b28747756",
+        "input": "b28747756.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b28747756"
+        ],
+        "sha256": "e0e1a0c3b92876b217299aadb281ac7415fbf08d5645bcfccbb42abdb61c88b9"
+      }
+    ]
+  },
+  {
+    "name": "Boger",
+    "title": "Boger · Boenninghausen’s Characteristics and Repertory",
+    "edition": "1905",
+    "credit": "Wellcome Collection · Public Domain Mark",
+    "volumes": [
+      {
+        "id": "boger",
+        "title": "Whole volume",
+        "source": "https://wellcomecollection.org/works/mtw7nxyz",
+        "scan": "https://wellcomecollection.org/works/mtw7nxyz/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b21176218",
+        "input": "b21176218.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b21176218"
+        ],
+        "sha256": "773b63be53f5e8c6e7125bce9496968f55a80e641be3aef8db3eae4396e5b67d"
+      }
+    ]
+  },
+  {
+    "name": "Gentry",
+    "title": "Gentry · The Concordance Repertory",
+    "edition": "1890–1892, Wellcome catalogue",
+    "credit": "Wellcome Collection · Public Domain Mark",
+    "volumes": [
+      {
+        "id": "gentry-1",
+        "title": "Volume 1",
+        "source": "https://wellcomecollection.org/works/rasjpjkq",
+        "scan": "https://wellcomecollection.org/works/rasjpjkq/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b21054010",
+        "input": "b21054010.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b21054010"
+        ],
+        "sha256": "6078b47beb645bd9384428568335bba4301387bdfa55c9fb48e4e5759e2fdd18"
+      },
+      {
+        "id": "gentry-2",
+        "title": "Volume 2",
+        "source": "https://wellcomecollection.org/works/x6jz9hgu",
+        "scan": "https://wellcomecollection.org/works/x6jz9hgu/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b21054022",
+        "input": "b21054022.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b21054022"
+        ],
+        "sha256": "a35f0a7892506d0e0d77b63e3460c8ad3cb4d66ef28604ea0258c41a2760603b"
+      },
+      {
+        "id": "gentry-3",
+        "title": "Volume 3",
+        "source": "https://wellcomecollection.org/works/kwzxc6dy",
+        "scan": "https://wellcomecollection.org/works/kwzxc6dy/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b21054034",
+        "input": "b21054034.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b21054034"
+        ],
+        "sha256": "1ee648813ec9e2bb250a4d2f595efe77f4b48172dfb007567c8c8cc31d53ee01"
+      },
+      {
+        "id": "gentry-4",
+        "title": "Volume 4",
+        "source": "https://wellcomecollection.org/works/dkdw7cer",
+        "scan": "https://wellcomecollection.org/works/dkdw7cer/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b21054046",
+        "input": "b21054046.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b21054046"
+        ],
+        "sha256": "41023fe5b94e890cd7ddc0bea7a0fc813c25bd2954d9dd77f6726f8ae4b1813a"
+      },
+      {
+        "id": "gentry-5",
+        "title": "Volume 5",
+        "source": "https://wellcomecollection.org/works/gn3tjwde",
+        "scan": "https://wellcomecollection.org/works/gn3tjwde/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b21054058",
+        "input": "b21054058.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b21054058"
+        ],
+        "sha256": "baa75755310d2a19032c6d6a20bf9ff1690b8c52376cb0ba55868e3a0e5ebe07"
+      },
+      {
+        "id": "gentry-6",
+        "title": "Volume 6",
+        "source": "https://wellcomecollection.org/works/d7gv58yw",
+        "scan": "https://wellcomecollection.org/works/d7gv58yw/items",
+        "pdf": "https://iiif.wellcomecollection.org/pdf/b2105406x",
+        "input": "b2105406x.txt",
+        "ocr": [
+          "https://api.wellcomecollection.org/text/v1/b2105406x"
+        ],
+        "sha256": "99491d01fde6c035e2d0f2dbc0985643267382caa7c43b08d2c3aabf3d1a0fd6"
+      }
+    ]
+  },
+  {
+    "name": "Knerr",
+    "title": "Knerr · Repertory of Hering’s Guiding Symptoms",
+    "edition": "1896",
+    "credit": "Library of Congress scan via Internet Archive",
+    "volumes": [
+      {
+        "id": "knerr",
+        "title": "Whole volume",
+        "source": "https://www.loc.gov/item/07014533/",
+        "scan": "https://archive.org/details/repertoryofherin00heri",
+        "pdf": "https://archive.org/download/repertoryofherin00heri/repertoryofherin00heri.pdf",
+        "input": "repertoryofherin00heri_djvu.xml",
+        "ocr": [
+          "https://archive.org/download/repertoryofherin00heri/repertoryofherin00heri_djvu.xml",
+          "https://ia600401.us.archive.org/8/items/repertoryofherin00heri/repertoryofherin00heri_djvu.xml",
+          "https://ia800401.us.archive.org/8/items/repertoryofherin00heri/repertoryofherin00heri_djvu.xml"
+        ],
+        "sha256": "7c12a4bae0d1eacbb9adf3a48fca827e8209f5930e54f8747ef980433763cc86",
+        "leafRange": [
+          0,
+          1233
+        ]
+      }
+    ]
+  }
+]
