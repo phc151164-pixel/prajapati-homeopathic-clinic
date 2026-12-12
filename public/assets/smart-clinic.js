@@ -1077,7 +1077,7 @@
   function prescriptionEditor(saved, visit, ui) {
     const panel = node('details');
     panel.className = 'phc-prescription';
-    panel.open = Boolean(saved?.prescription?.length || saved?.follow_up_on);
+    panel.open = true;
     const rows = node('div');
     const controls = new Map();
     const date = ui.field('follow_up_on', 'Follow-up date', 'date', saved?.follow_up_on);
@@ -1214,6 +1214,62 @@
     }))};
   }
 
+  function savedConsultationSummary(saved, ui, previous = false) {
+    const box = node('section');
+    if (previous) {
+      const {history, observations, follow_up: notes, follow_up_on: next, prescription = []} = saved;
+      box.append(node('h4', 'Previous visit · ' + saved.visit_date));
+      for (const [label, value] of [['Symptoms and history', history], ['Clinician observations', observations],
+        ['Follow-up date', next], ['Follow-up notes', notes]]) {
+        if (value) box.append(node('h4', label), node('p', value));
+      }
+      if (prescription.length) {
+        const list = node('ul');
+        for (const {name, potency, days, directions} of prescription) {
+          list.append(node('li', [name, potency, days + ' days', directions].filter(Boolean).join(' · ')));
+        }
+        box.append(node('h4', 'Previous prescription'), list);
+      }
+      if (saved.session_details?.transcript) {
+        const text = node('details');
+        text.append(node('summary', 'Previous transcript'), node('pre', saved.session_details.transcript));
+        box.append(text);
+      }
+    }
+    if (saved.session_details?.rubrics?.length) {
+      const list = node('ul');
+      for (const {label, source, pageLabel} of saved.session_details.rubrics) {
+        list.append(node('li', [label, source, pageLabel].join(' · ')));
+      }
+      box.append(node('h4', previous ? 'Previous confirmed rubrics' : 'Saved confirmed rubrics'), list);
+    }
+    for (const [i, id] of (saved.recordings || []).entries()) {
+      const audio = node('audio');
+      audio.controls = true;
+      audio.hidden = true;
+      audio.preload = 'none';
+      const status = node('p');
+      status.setAttribute('role', 'status');
+      const play = action('Play saved recording ' + (i + 1), async () => {
+        play.disabled = true;
+        status.textContent = '';
+        try {
+          const {url} = await ui.api(endpoint + '?section=recording&visitId=' + saved.visit_id + '&id=' + id);
+          if (!play.isConnected) return;
+          audio.src = url;
+          audio.hidden = false;
+          await audio.play().catch(() => {});
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          play.disabled = false;
+        }
+      });
+      box.append(play, audio, status);
+    }
+    return box;
+  }
+
   async function consultation(visit, ui, mode) {
     const sources = orderedRepertories(repertorySources);
     const request = ++consultationRequest;
@@ -1240,9 +1296,10 @@
       let appliedHistory = false, historyEdited = false;
       const historyStatus = node('p');
       historyStatus.setAttribute('role', 'status');
-      const transcript = ui.field('transcriptPreview', 'Editable transcript preview', 'textarea', '');
+      const transcript = ui.field('transcriptPreview', 'Editable transcript preview', 'textarea', saved?.session_details?.transcript || '');
       const preview = transcript.querySelector('textarea');
       preview.removeAttribute('name');
+      preview.maxLength = 75000;
       function applyReportedHistory(manual = false) {
         const sections = reportedHistoryDraft(preview.value);
         if (!sections.length) return false;
@@ -1684,9 +1741,32 @@
       reviewTitle.tabIndex = -1;
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
-      const tools = [recorder, upload, transcript, translation];
+      const retainAudio = node('input');
+      retainAudio.type = 'checkbox';
+      const storageConsent = node('label', 'Patient consents to storing this audio in the private visit record');
+      storageConsent.prepend(retainAudio);
+      const tools = [recorder, upload, storageConsent, transcript, translation];
+      if (saved) tools.push(savedConsultationSummary(saved, ui));
+      const previous = node('details');
+      previous.append(node('summary', 'Previous consultation for comparison'));
+      const previousBody = node('div');
+      previous.append(previousBody);
+      let previousLoaded = false;
+      previous.addEventListener('toggle', async () => {
+        if (!previous.open || previousLoaded) return;
+        previousLoaded = true;
+        previousBody.textContent = 'Loading previous consultation…';
+        try {
+          const result = await ui.api(endpoint + '?section=previous-consultation&visitId=' + visit.id);
+          previousBody.replaceChildren(result.previous ? savedConsultationSummary(result.previous, ui, true) :
+            node('p', 'No earlier saved consultation for this patient.'));
+        } catch (error) {
+          previousLoaded = false;
+          previousBody.textContent = error.message;
+        }
+      });
       const review = [reviewTitle, importKent, liveStatus, confirmDrafts, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
-      const caseFields = [detail, fields[0], historyStatus, fields[1], prescription.panel, ...fields.slice(2),
+      const caseFields = [detail, previous, fields[0], historyStatus, fields[1], prescription.panel, ...fields.slice(2),
         notesToRubrics, searchRubrics, record, prompt, chart, classical, formatDraft];
       if (mode === 'record') recorder.open = true;
       if (mode === 'upload') {
@@ -1705,17 +1785,70 @@
       reviewPanel.append(...review);
       const panels = mode === 'record' || mode === 'upload'
         ? [audioPanel, casePanel, reviewPanel] : [casePanel, audioPanel, reviewPanel];
-      ui.modal('Consultation document', [consent.box, ...panels], values => ui.api(endpoint, {
-        action: 'consultation', visitId: visit.id, version: saved?.version || 0,
-        history: draftChart(values.history), observations: values.observations, follow_up: values.follow_up,
-        prescription: prescription.values(), follow_up_on: values.follow_up_on || null,
-        consent: ['notes', 'record', 'record-transcribe', 'upload'].includes(values.consent),
-        reviewed: values.reviewed === 'yes'
-      }), {workspace: true});
-      if (mode === 'manual') {
-        history.focus();
-        refreshLiveChart();
-      }
+      let pendingAudio;
+      const getAudio = () => recorder.currentAudio?.() || (consent.allowsUpload() && upload.currentAudio());
+      const hasUnsavedAudio = () => Boolean(recorder.isCapturing?.() || getAudio());
+      const initialPrescription = JSON.stringify(prescription.values());
+      const followUpDate = prescription.panel.querySelector('input[name="follow_up_on"]');
+      ui.modal('Consultation document', [consent.box, ...panels], async values => {
+        if (recorder.isCapturing?.()) throw Error('Stop the recording before saving this visit.');
+        const file = getAudio();
+        const keepAudio = retainAudio.checked;
+        const items = prescription.values();
+        if (items.some(item => !item.name || !item.potency)) throw Error('Enter a medicine name and potency on each prescription row.');
+        if (keepAudio && file && (pendingAudio?.file !== file || !pendingAudio.uploaded)) {
+          const mime = file.type.split(';')[0];
+          if (pendingAudio?.file !== file) {
+            ui.message('Preparing to save recording…', false, 'editorMessage');
+            pendingAudio = {file, ...await ui.api(endpoint + '?section=recording',
+              {visitId: visit.id, storageConsent: true, mime, size: file.size})};
+          }
+          const payload = new FormData();
+          payload.append('cacheControl', '0');
+          payload.append('', file.slice(0, file.size, mime));
+          ui.message('Saving recording… Keep this window open.', false, 'editorMessage');
+          let response;
+          try {
+            response = await fetch(pendingAudio.url, {method:'PUT', headers:{'x-upsert':'false'},
+              body:payload, signal:AbortSignal.timeout(180000)});
+          } catch {
+            throw Error('Recording upload interrupted. Your audio is still here. Try saving again.');
+          }
+          if (!response.ok) {
+            pendingAudio = undefined;
+            throw Error('Recording upload failed. Your audio is still here. Try saving again.');
+          }
+          pendingAudio.uploaded = true;
+        }
+        const rubrics = new Map();
+        for (const {label, source, pageLabel} of [...(saved?.session_details?.rubrics || []), ...selection.values()]) {
+          rubrics.set([label, source, pageLabel].join('\n'), {label, source, pageLabel});
+        }
+        if (file && !keepAudio && !window.confirm('Save the consultation without keeping this audio?')) {
+          throw Error('Tick audio storage consent to keep the recording with this visit.');
+        }
+        ui.message('Saving consultation…', false, 'editorMessage');
+        await ui.api(endpoint, {
+          action: 'consultation', visitId: visit.id, version: saved?.version || 0,
+          history: draftChart(values.history), observations: values.observations, follow_up: values.follow_up,
+          prescription: items, follow_up_on: values.follow_up_on || null,
+          session: {transcript: preview.value, rubrics: [...rubrics.values()]},
+          recordingId: keepAudio && file ? pendingAudio.id : null,
+          storageConsent: keepAudio,
+          consent: ['notes', 'record', 'record-transcribe', 'upload'].includes(values.consent),
+          reviewed: values.reviewed === 'yes'
+        });
+      }, {workspace: true, beforeClose: () => {
+        const edited = ['history','observations','follow_up'].some((key, index) =>
+          fields[index].querySelector('textarea').value !== (saved?.[key] || '')) ||
+          preview.value !== (saved?.session_details?.transcript || '') || selection.size ||
+          JSON.stringify(prescription.values()) !== initialPrescription ||
+          followUpDate.value !== (saved?.follow_up_on || '');
+        if (!hasUnsavedAudio() && !edited) return true;
+        return window.confirm('Close this visit and discard the unsaved consultation changes?');
+      }});
+      if (mode === 'manual') history.focus();
+      if (mode === 'manual' || preview.value) refreshLiveChart();
       document.getElementById('editor').addEventListener('close', () => {
         resetTranslation();
         clearTimeout(liveTimer);
@@ -1741,7 +1874,9 @@
     audio.hidden = true;
     const status = node('p');
     status.setAttribute('role', 'status');
-    let recorder, stream, url, timer, clock, startedAt, capturedMs = 0;
+    let recorder, stream, url, recording, timer, clock, startedAt, capturedMs = 0;
+    box.currentAudio = () => recording;
+    box.isCapturing = () => start.disabled || !stop.disabled;
     const duration = node('p', 'Recorded time 00:00');
     function updateDuration() {
       const seconds = Math.floor((capturedMs + (startedAt === undefined ? 0 : performance.now() - startedAt)) / 1000);
@@ -1763,6 +1898,7 @@
       stream?.getTracks().forEach(track => track.stop());
       if (url) URL.revokeObjectURL(url);
       url = null;
+      recording = null;
       audio.pause();
       audio.removeAttribute('src');
       audio.hidden = true;
@@ -1853,7 +1989,7 @@
           return;
         }
         stream = captured;
-        recorder = new MediaRecorder(stream);
+        recorder = new MediaRecorder(stream, {audioBitsPerSecond: 48000});
         const chunks = [];
         recorder.ondataavailable = event => {
           if (token === generation && event.data.size) chunks.push(event.data);
@@ -1871,14 +2007,14 @@
             status.textContent = 'No audio was captured.';
             return;
           }
-          const recording = new Blob(chunks, {type: recorder.mimeType});
+          recording = new Blob(chunks, {type: recorder.mimeType});
           url = URL.createObjectURL(recording);
           void voice.transcribeRecording(recording, {durationMs: capturedMs});
           if (voice.usedLiveRecognition) preview.dispatchEvent(new Event('phc:transcript-ready'));
           audio.src = url;
           audio.hidden = false;
           discard.disabled = false;
-          status.textContent = 'Recording stopped. Playback is available until you close this form.';
+          status.textContent = 'Recording stopped. Confirm audio storage consent and save the consultation to keep it.';
         };
         recorder.onerror = () => {
           if (token !== generation) return;
@@ -1919,13 +2055,14 @@
     const cloud = node('section');
     cloud.setAttribute('aria-label', 'Saaras v4');
     cloud.append(node('h4', 'Saaras v4 · Cloud transcription'), saarasNote, voice.saarasControls, saaras, cancelSaaras);
-    box.append(cloud, node('p', 'Playback is available in this form until you close it.'), controls, duration, status, audio, voice.box);
+    box.append(cloud, controls, duration, status, audio, voice.box);
     return box;
   }
 
   function consultationUpload(preview, ui, consent) {
     const box = node('details');
     const picker = node('input');
+    box.currentAudio = () => picker.files[0];
     picker.type = 'file';
     picker.accept = 'audio/*,.m4a,.wav,.webm,.mp3,.ogg,.aac';
     const label = node('label', 'Choose consultation audio');

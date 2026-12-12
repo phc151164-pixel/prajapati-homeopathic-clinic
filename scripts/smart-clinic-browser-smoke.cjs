@@ -27,9 +27,27 @@ let newPatient, newVisit;
 const csp = fs.readFileSync(path.join(root, 'netlify.toml'), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)[1];
 let progress, document, signedIn = true, saarasRequests = 0;
 let saarasConfigured = false;
+const recordingId = '55555555-5555-4555-8555-555555555555';
+let uploadedRecording;
 const srv = http.createServer(async (req,res) => {
   const url = new URL(req.url,'http://localhost');
   const section = url.searchParams.get('section');
+  if (url.pathname === '/synthetic-recording' && req.method === 'PUT') {
+    const blocks = [];
+    for await (const data of req) blocks.push(data);
+    uploadedRecording = Buffer.concat(blocks);
+    res.writeHead(200).end();
+    return;
+  }
+  if (url.pathname === '/synthetic-recording' && uploadedRecording) {
+    const audio = Buffer.alloc(2044);
+    audio.write('RIFF',0); audio.writeUInt32LE(2036,4); audio.write('WAVEfmt ',8); audio.writeUInt32LE(16,16);
+    audio.writeUInt16LE(1,20); audio.writeUInt16LE(1,22); audio.writeUInt32LE(16000,24);
+    audio.writeUInt32LE(32000,28); audio.writeUInt16LE(2,32); audio.writeUInt16LE(16,34);
+    audio.write('data',36); audio.writeUInt32LE(2000,40);
+    res.writeHead(200,{'content-type':'audio/wav'}).end(audio);
+    return;
+  }
   if (url.pathname.startsWith('/.netlify/functions/')) {
     let raw = '';
     for await (const data of req) raw += data;
@@ -104,6 +122,19 @@ const srv = http.createServer(async (req,res) => {
     if (section === 'consultation') return json({
       document:url.searchParams.get('visitId')===newVisitId?null:document||null
     });
+    if (section === 'previous-consultation') return json({previous: document && {...document, visit_date:'2026-11-25'}});
+    if (section === 'recording') {
+      if (req.method === 'POST') {
+        assert.equal(body.visitId,visitId);
+        assert.equal(body.storageConsent,true);
+        assert.ok(body.size > 0);
+        assert.match(body.mime,/^audio\//);
+        return json({id:recordingId,url:'/synthetic-recording'});
+      }
+      assert.equal(url.searchParams.get('id'),recordingId);
+      assert.ok(document.recordings.includes(recordingId));
+      return json({url:'/synthetic-recording'});
+    }
     if (body.action === 'reference_opened') {
       progress = {...progress, book_id: body.bookId, last_opened: new Date().toISOString()};
       return json({progress});
@@ -115,7 +146,10 @@ const srv = http.createServer(async (req,res) => {
     if (body.action === 'consultation') {
       assert.equal(body.visitId,visitId);
       assert.equal(body.consent,true);
-      document={...body,version:body.version+1,reviewed_at:body.reviewed?new Date().toISOString():null};
+      if (body.recordingId) assert.ok(uploadedRecording?.length > 20);
+      const recordings = [...(document?.recordings || []), ...(body.recordingId ? [body.recordingId] : [])];
+      document={...body,visit_id:visitId,recordings,session_details:body.session,
+        version:body.version+1,reviewed_at:body.reviewed?new Date().toISOString():null};
       return json({document});
     }
     return json({error:'Unknown fixture endpoint'},404);
@@ -138,6 +172,7 @@ const srv = http.createServer(async (req,res) => {
   });
   try {
     const page=await browser.newPage({viewport:{width:1280,height:900}});
+    page.on('dialog',dialog=>dialog.accept());
     const sample=await browser.newPage();
     await sample.setContent('<p>Historical fixture first page</p><p style="break-before:page">Independent second page</p>');
     const pdf=await sample.pdf(); await sample.close();
@@ -579,7 +614,7 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Create draft from transcript'}).click();
     assert.match(await historyField.inputValue(), /Chief complaint: sar dard hai aur khansi bhi hai/);
     assert.match(await historyField.inputValue(), /Onset and duration: two days/);
-    await page.getByText('Prescription and follow-up',{exact:true}).click();
+    await page.getByLabel('Patient consents to storing this audio in the private visit record').check();
     const picker = page.getByLabel('Select medicine from library');
     await picker.locator('option').filter({hasText:'Synthetic catalog medicine'}).waitFor({state:'attached'});
     await page.getByLabel('Search medicine names').fill('catalog');
@@ -598,9 +633,21 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(document.reviewed_at,null);
     assert.deepEqual(document.prescription,[{name:'Synthetic catalog medicine',potency:'Test potency',days:3,directions:'Synthetic directions'}]);
     assert.equal(document.follow_up_on,'2026-12-18');
+    assert.deepEqual(document.recordings,[recordingId]);
+    assert.match(document.session_details.transcript,/ghutne mein dard/);
     await page.getByRole('button',{name:'Consultation document'}).click();
     assert.equal(await page.getByRole('radio',{name:'Case notes only',exact:true}).isChecked(),true);
     assert.equal(await recordAndTranscribe.isChecked(),false);
+    assert.equal(await transcript.inputValue(),document.session_details.transcript);
+    const audioResponse = page.waitForResponse(response => response.url().endsWith('/synthetic-recording') && response.ok());
+    await page.getByRole('button',{name:'Play saved recording 1',exact:true}).click();
+    await audioResponse;
+    await page.getByText('Previous consultation for comparison',{exact:true}).click();
+    await page.getByRole('heading',{name:'Previous prescription',exact:true}).waitFor();
+    await page.getByText('Previous transcript',{exact:true}).click();
+    const prior = page.getByText('Previous consultation for comparison',{exact:true}).locator('..');
+    await prior.getByText(/ghutne mein dard/).first().waitFor();
+    await prior.getByText(/Synthetic catalog medicine · Test potency · 3 days/).waitFor();
     assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Synthetic catalog medicine');
     assert.equal(await page.getByLabel('Potency',{exact:true}).inputValue(),'Test potency');
     assert.equal(await page.getByLabel('Duration (days)',{exact:true}).inputValue(),'3');

@@ -5,10 +5,14 @@ import {PGlite} from '@electric-sql/pglite';
 
 const migration = readFileSync(new URL('../supabase/migrations/20261125090000_smart_clinic.sql', import.meta.url), 'utf8');
 const prescriptionMigration = readFileSync(new URL('../supabase/migrations/20261212151613_phc_consultation_prescription.sql', import.meta.url), 'utf8');
+const sessionMigration = readFileSync(new URL('../supabase/migrations/20261212153657_phc_consultation_sessions.sql', import.meta.url), 'utf8');
 const kentMigration = readFileSync(new URL('../supabase/migrations/20261128162701_phc_private_kent_account_index.sql', import.meta.url), 'utf8');
 const doctor = '11111111-1111-4111-8111-111111111111';
 const inactive = '22222222-2222-4222-8222-222222222222';
 const visit = '33333333-3333-4333-8333-333333333333';
+const followUpVisit = '44444444-4444-4444-8444-444444444444';
+const unrelatedVisit = '55555555-5555-4555-8555-555555555555';
+const audioId = '66666666-6666-4666-8666-666666666666';
 
 test('consultation database enforces authorization, consent, version and review integrity', async () => {
   const db = await PGlite.create();
@@ -16,10 +20,17 @@ test('consultation database enforces authorization, consent, version and review 
     await db.exec(`
       CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
       CREATE TABLE public.phc_admin_accounts(user_id uuid PRIMARY KEY, active boolean NOT NULL);
-      CREATE TABLE public.phc_visits(id uuid PRIMARY KEY);
+      CREATE TABLE public.phc_visits(id uuid PRIMARY KEY, patient_id uuid NOT NULL, visit_date date NOT NULL, visit_time text NOT NULL);
+      GRANT SELECT ON public.phc_visits TO service_role;
+      CREATE SCHEMA storage;
+      CREATE TABLE storage.buckets(id text PRIMARY KEY, name text, public boolean, file_size_limit integer, allowed_mime_types text[]);
+      CREATE TABLE storage.objects(bucket_id text, name text, metadata jsonb);
       CREATE TABLE public.phc_audit_log(actor uuid, action text, entity_id text);
       INSERT INTO public.phc_admin_accounts VALUES ('${doctor}', true), ('${inactive}', false);
-      INSERT INTO public.phc_visits VALUES ('${visit}');
+      INSERT INTO public.phc_visits VALUES
+        ('${visit}', '${doctor}', '2026-12-12', '11:00'),
+        ('${followUpVisit}', '${doctor}', '2026-12-18', '11:00'),
+        ('${unrelatedVisit}', '${inactive}', '2026-12-18', '11:00');
     `);
     await db.exec(migration);
     await db.exec(kentMigration);
@@ -80,18 +91,47 @@ test('consultation database enforces authorization, consent, version and review 
     assert.equal(prescribed.follow_up_on.toISOString().slice(0, 10), followUpOn);
     await assert.rejects(savePrescription(3, []), {code: '40001'});
     await db.exec('RESET ROLE');
+    await db.exec(sessionMigration);
+    const session = {transcript: 'Synthetic original transcript',
+      rubrics:[{label:'Head → Synthetic example',source:'Test',pageLabel:'Page 1'}]};
+    const saveSession = async version => (await db.query(
+      'SELECT * FROM public.phc_save_consultation_session($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+      [doctor,visit,version,'Synthetic history','','Synthetic follow-up',true,true,
+        JSON.stringify(prescription),followUpOn,JSON.stringify(session),audioId]
+    )).rows[0];
+    const previous = async id => (await db.query('SELECT public.phc_previous_consultation($1) AS document',[id])).rows[0].document;
+    await db.exec('SET ROLE authenticated');
+    await assert.rejects(saveSession(4), {code:'42501'});
+    await assert.rejects(previous(followUpVisit), {code:'42501'});
+    await db.exec('SET ROLE service_role');
+    await assert.rejects(saveSession(4), {code:'22023'});
+    assert.deepEqual((await previous(followUpVisit)).recordings, []);
+    assert.equal((await previous(followUpVisit)).version, 4);
+    await db.exec('RESET ROLE');
+    await db.query("INSERT INTO storage.objects VALUES ('phc-consultation-audio',$1,'{\"size\":2000}')",[visit+'/'+audioId]);
+    await db.exec('SET ROLE service_role');
+    const savedSession = await saveSession(4);
+    assert.deepEqual(savedSession.session_details, session);
+    assert.deepEqual(savedSession.recordings, [audioId]);
+    assert.equal((await previous(followUpVisit)).visit_id, visit);
+    assert.deepEqual((await previous(followUpVisit)).prescription, prescription);
+    assert.equal(await previous(unrelatedVisit), null);
+    assert.equal(await previous(visit), null);
+    await db.exec('RESET ROLE');
 
     const restored = await PGlite.create({loadDataDir: await db.dumpDataDir('gzip')});
     try {
       const {rows: [record]} = await restored.query(
-        'SELECT d.version, d.consent_at, d.reviewed_at, d.prescription, d.follow_up_on FROM public.phc_consultation_documents d JOIN public.phc_visits v ON v.id = d.visit_id WHERE v.id = $1',
+        'SELECT d.version, d.consent_at, d.reviewed_at, d.prescription, d.follow_up_on, d.session_details, d.recordings FROM public.phc_consultation_documents d JOIN public.phc_visits v ON v.id = d.visit_id WHERE v.id = $1',
         [visit]
       );
-      assert.equal(record.version, 4);
+      assert.equal(record.version, 5);
       assert.ok(record.consent_at && record.reviewed_at);
       assert.deepEqual(record.prescription, prescription);
       assert.equal(record.follow_up_on.toISOString().slice(0, 10), followUpOn);
-      assert.equal((await restored.query('SELECT count(*)::integer AS total FROM public.phc_audit_log')).rows[0].total, 4);
+      assert.deepEqual(record.session_details, session);
+      assert.deepEqual(record.recordings, [audioId]);
+      assert.equal((await restored.query('SELECT count(*)::integer AS total FROM public.phc_audit_log')).rows[0].total, 5);
       const {rows: [bookmark]} = await restored.query(
         'SELECT bookmarked, note, last_opened FROM public.phc_reference_progress WHERE doctor_id = $1 AND book_id = $2',
         [doctor, 'boger']

@@ -36,6 +36,7 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
   let progress;
   let providerStatus = 200;
   const digest = '1'.repeat(64);
+  const recordingId = '33333333-3333-4333-8333-333333333333';
   t.mock.method(globalThis, 'fetch', async (raw, options) => {
     const url = new URL(raw);
     requests.push({url, options});
@@ -68,7 +69,13 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
       assert.equal(url.searchParams.get('doctor_id'), 'eq.' + doctor);
       return Response.json([{medicines: [{name: 'Synthetic catalog medicine', text: 'Historical text'}]}]);
     }
-    if (/\/phc_save_consultation_(?:document|prescription)$/.test(url.pathname)) {
+    if (url.pathname.endsWith('/phc_visits')) return Response.json([{id:visit}]);
+    if (url.pathname.endsWith('/phc_consultation_documents')) return Response.json([{recordings:[recordingId]}]);
+    if (url.pathname.startsWith('/storage/v1/object/')) {
+      const tokenized = url.pathname.slice('/storage/v1'.length) + '?token=synthetic';
+      return Response.json(url.pathname.includes('/upload/sign/') ? {url:tokenized} : {signedURL:tokenized});
+    }
+    if (/\/phc_save_consultation_(?:document|prescription|session)$/.test(url.pathname)) {
       if (stale) return Response.json({code: '40001', message: 'Internal detail'}, {status: 409});
       return Response.json({visit_id: visit, version: 1});
     }
@@ -144,6 +151,21 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     assert.deepEqual(rpc.p_prescription, [{...prescription[0], name:'Synthetic catalog medicine'}]);
     assert.equal((await handler(event('POST', {}, {...rx, follow_up_on:'2026-02-30'}))).statusCode, 400);
     assert.equal((await handler(event('POST', {}, {...rx, prescription:[{...prescription[0], days:0}]}))).statusCode, 400);
+    const recordRoute = {section:'recording',visitId:visit};
+    const upload = {visitId:visit,mime:'audio/webm',size:20,storageConsent:true};
+    assert.equal((await handler(event('POST', recordRoute, {...upload,storageConsent:false}))).statusCode,400);
+    const issued = await handler(event('POST', recordRoute, upload));
+    assert.equal(issued.statusCode,200);
+    const signed = JSON.parse(issued.body);
+    assert.equal(new URL(signed.url).pathname,'/storage/v1/object/upload/sign/phc-consultation-audio/'+visit+'/'+signed.id);
+    assert.equal((await handler(event('GET',{...recordRoute,id:doctor}))).statusCode,404);
+    assert.equal((await handler(event('GET',{...recordRoute,id:recordingId}))).statusCode,200);
+    const session = {transcript:'Synthetic transcript',rubrics:[{label:'Synthetic rubric',source:'Kent',pageLabel:'Page 1'}]};
+    const archive = {...rx,session,recordingId,storageConsent:true};
+    assert.equal((await handler(event('POST',{},archive))).statusCode,200);
+    assert.match(requests.at(-1).url.pathname,/phc_save_consultation_session$/);
+    assert.deepEqual(JSON.parse(requests.at(-1).options.body).p_session,session);
+    assert.equal((await handler(event('POST',{}, {...archive,storageConsent:false}))).statusCode,400);
 
     const save = await handler(event('POST', {}, {action: 'progress', bookId: 'kent-rubric-pressing-cough',
       bookmarked: true, note: 'Private synthetic note', doctorId: visit}));

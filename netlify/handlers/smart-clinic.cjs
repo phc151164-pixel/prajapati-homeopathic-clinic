@@ -3,12 +3,39 @@
 const {json, supa} = require('../functions/_common');
 const {identify, sameOrigin} = require('../lib/doctor-auth.cjs');
 const {context} = require('../lib/deploy-context.cjs');
+const {randomUUID} = require('node:crypto');
 const boericke = require('../../docs/boericke-repertory-index.json');
 const repertory = require('../../docs/kent-repertory-index.json');
 const sourceRubrics = require('../../docs/source-verified-rubrics.json');
 const rubricIds = new Set([repertory, boericke, ...sourceRubrics].flatMap(index => index.rubrics.map(rubric => rubric.id)));
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const consultationFields = ['history', 'observations', 'follow_up'];
+const audioBucket = 'phc-consultation-audio';
+const storageRoute = '/storage/v1';
+const audioTypes = new Set(['audio/webm','audio/mp4','audio/ogg','audio/wav','audio/mpeg','audio/aac','audio/x-m4a','audio/x-wav']);
+
+async function signAudio(route, file, upload) {
+  const origin = process.env.SUPABASE_URL;
+  const key = process.env.PHC_SUPABASE_SERVER_KEY;
+  const response = await fetch(origin + storageRoute + route + file, {
+    method: 'POST',
+    headers: {apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'},
+    body: JSON.stringify(upload ? {} : {expiresIn: 300}),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw Error('Audio storage request failed.');
+  const result = await response.json();
+  const relative = upload ? result.url : result.signedURL;
+  if (typeof relative !== 'string' || !relative.startsWith(route + file + '?')) throw Error('Invalid audio URL.');
+  return origin + storageRoute + relative;
+}
+
+function validSession(session) {
+  return session && typeof session.transcript === 'string' && session.transcript.length <= 75000 &&
+    !session.transcript.includes('\u0000') && Array.isArray(session.rubrics) && session.rubrics.length <= 100 &&
+    session.rubrics.every(rubric => [rubric?.label, rubric?.source, rubric?.pageLabel].every((value, index) =>
+      typeof value === 'string' && value.length > 0 && value.length <= [600, 80, 80][index] && !value.includes('\u0000')));
+}
 const referenceMedicineNames = [repertory, boericke, ...sourceRubrics].flatMap(index =>
   index.rubrics.flatMap(rubric => (rubric.historicalMedicines || []).map(medicine => medicine.name)));
 
@@ -65,6 +92,15 @@ exports.handler = async event => {
         }
         return json(200, {medicines: rows[0]?.medicines || []});
       }
+      if (q.section === 'previous-consultation' && uuid.test(q.visitId || '')) {
+        const previous = await supa('rpc/phc_previous_consultation', 'POST', {p_visit: q.visitId});
+        return json(200, {previous: previous || null});
+      }
+      if (q.section === 'recording' && uuid.test(q.visitId || '') && uuid.test(q.id || '')) {
+        const [record] = await supa('phc_consultation_documents?visit_id=eq.' + q.visitId + '&select=recordings');
+        if (!record?.recordings.includes(q.id)) return json(404, {error:'Saved recording not found.'});
+        return json(200, {url: await signAudio('/object/sign/', audioBucket + '/' + q.visitId + '/' + q.id, false)});
+      }
       if (q.section === 'consultation' && uuid.test(q.visitId || '')) {
         const rows = await supa('phc_consultation_documents?visit_id=eq.' + q.visitId);
         return json(200, {document: rows[0] || null});
@@ -77,10 +113,21 @@ exports.handler = async event => {
     }
     if (event.httpMethod !== 'POST') return json(405, {error: 'Method not allowed.'});
     if (!sameOrigin(event)) return json(403, {error: 'Request origin not allowed.'});
-    if (Buffer.byteLength(event.body || '') > (['medicines', 'transcription'].includes(q.section) ? 2000000 : 65000)) return json(413, {error: 'Request too large.'});
+    if (Buffer.byteLength(event.body || '') > (['medicines', 'transcription'].includes(q.section) ? 2000000 : 512000)) return json(413, {error: 'Request too large.'});
     let body;
     try { body = JSON.parse(event.body); } catch { return json(400, {error: 'Invalid request.'}); }
     if (!body || typeof body !== 'object') return json(400, {error: 'Invalid request.'});
+    if (q.section === 'recording') {
+      if (!uuid.test(body.visitId || '') || body.storageConsent !== true || !audioTypes.has(body.mime) ||
+          !Number.isInteger(body.size) || body.size < 1 || body.size > 50 * 1024 * 1024) {
+        return json(400, {error:'Confirm audio storage consent and choose a supported recording up to 50 MB.'});
+      }
+      const [visit] = await supa('phc_visits?id=eq.' + body.visitId + '&select=id');
+      if (!visit) return json(404, {error:'Visit not found.'});
+      const id = randomUUID();
+      const url = await signAudio('/object/upload/sign/', audioBucket + '/' + visit.id + '/' + id, true);
+      return json(200, {id, url});
+    }
     if (q.section === 'transcription') {
       const formats = {'audio/wav': 'wav', 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg'};
       const {language = 'hi-IN', mode = 'codemix'} = body;
@@ -147,7 +194,18 @@ exports.handler = async event => {
       && body.consent === true && typeof body.reviewed === 'boolean'
       && consultationFields.every(field => typeof body[field] === 'string' && body[field].length <= 3000)) {
       const structured = Object.hasOwn(body, 'prescription') || Object.hasOwn(body, 'follow_up_on');
+      const full = Object.hasOwn(body, 'session') || Object.hasOwn(body, 'recordingId');
       const details = {};
+      if (full) {
+        if (!structured || !validSession(body.session) ||
+            (body.recordingId !== null && (typeof body.recordingId !== 'string' ||
+              !uuid.test(body.recordingId) || body.storageConsent !== true))) {
+          return json(400, {error:'Check the transcript, confirmed rubrics and audio storage consent.'});
+        }
+        details.p_session = {transcript: body.session.transcript.trim(), rubrics: body.session.rubrics.map(
+          ({label, source, pageLabel}) => ({label, source, pageLabel}))};
+        details.p_recording = body.recordingId;
+      }
       if (structured) {
         if (!validPrescription(body.prescription) || !validFollowUp(body.follow_up_on)) {
           return json(400, {error: 'Enter a medicine, potency and whole number of days for each row. Check the follow-up date.'});
@@ -156,11 +214,13 @@ exports.handler = async event => {
           ({name: name.trim(), potency: potency.trim(), days, directions: directions.trim()}));
         details.p_follow_up_on = body.follow_up_on;
       }
-      if (!consultationFields.some(field => body[field].trim()) &&
+      if (!consultationFields.some(field => body[field].trim()) && !details.p_session?.transcript &&
+          !details.p_session?.rubrics.length && !details.p_recording &&
           !details.p_prescription?.length && !details.p_follow_up_on && (!structured || body.version === 0)) {
         return json(400, {error: 'Enter case notes, a medicine or a follow-up date.'});
       }
-      const fn = structured ? 'phc_save_consultation_prescription' : 'phc_save_consultation_document';
+      const fn = full ? 'phc_save_consultation_session' :
+        structured ? 'phc_save_consultation_prescription' : 'phc_save_consultation_document';
       const document = await supa('rpc/' + fn, 'POST', {
         p_actor: user.id, p_visit: body.visitId, p_version: body.version,
         p_history: body.history, p_observations: body.observations,
@@ -188,6 +248,7 @@ exports.handler = async event => {
     return json(400, {error: 'Check the entered values and confirm consent if required.'});
   } catch (error) {
     if (error.code === '40001') return json(409, {error: 'Another edit was saved. Reopen this visit before saving again.'});
+    if (error.code === '22023') return json(400, {error: 'Check the consultation fields or recording, then save again.'});
     return json(503, {error: 'Smart Clinic data is temporarily unavailable.'});
   }
 };

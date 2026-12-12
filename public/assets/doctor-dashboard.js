@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),content=$('content');
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const money=p=>'₹'+(p/100).toLocaleString('en-IN',{minimumFractionDigits:2});
 const sections=[['overview','Overview'],['calendar','Doctor calendar'],['settings','Timings & holidays'],['patients','Patient records'],['unpaid','Unpaid booking attempts'],['appointments','Appointments'],['fees','Consultation fees'],['clinic_requests','Pay at Clinic requests'],['pending','Pending payments'],['payments','Payment settings'],['alerts','Booking notifications'],['account','Security & account'],['repertorisation','Repertorisation'],['medicines','Medicine']];
-let smartClinic=false;
+let smartClinic=false, editorBeforeClose=null;
 let section='overview',page=0,settings=null,profile=null,editorSave=null,busy=false,refreshTask=null;
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function button(text,fn,cls='secondary'){const n=el('button',text,cls);n.type='button';n.addEventListener('click',fn);return n;}
@@ -23,7 +23,7 @@ function card(title,parent=content){const n=el('section',undefined,'card');if(ti
 function badge(text){return el('span',text||'unlinked','badge '+text);}
 function table(parent,head,rows){const wrap=el('div',undefined,'table-wrap'),t=el('table'),h=el('thead'),tr=el('tr');head.forEach(x=>tr.append(el('th',x)));h.append(tr);t.append(h);const body=el('tbody');rows.forEach(row=>{const tr=el('tr');row.forEach(value=>{const td=el('td');td.append(value instanceof Node?value:document.createTextNode(value??'—'));tr.append(td);});body.append(tr);});t.append(body);wrap.append(t);parent.append(wrap);if(!rows.length)parent.append(el('p','No matching records.','empty'));}
 function pager(parent,more,reload){const n=el('div',undefined,'pager'),prev=button('← Previous',()=>{page--;reload();}),next=button('Next →',()=>{page++;reload();});prev.disabled=page===0;next.disabled=!more;n.append(prev,el('span','Page '+(page+1)),next);parent.append(n);}
-function modal(title,fields,save,{workspace=false}={}){
+function modal(title,fields,save,{workspace=false,beforeClose=null}={}){
  const editor=$('editor'),body=$('editorFields');
  editor.classList.toggle('phc-consultation-editor',workspace);
  $('editorTitle').textContent=title;
@@ -31,11 +31,15 @@ function modal(title,fields,save,{workspace=false}={}){
  body.scrollTop=0;
  message('',false,'editorMessage');
  editorSave=save;
+ editorBeforeClose=beforeClose;
+ $('editorSave').textContent=workspace?'Save consultation':'Save changes';
  editor.showModal();
 }
-$('closeEditor').onclick=()=>$('editor').close();
-$('editor').addEventListener('close',()=>{if(!$('editor').open){$('editorFields').replaceChildren();editorSave=null;}});
-$('editorForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('editorSave').disabled=true;try{await editorSave(Object.fromEntries(new FormData(e.currentTarget)));$('editor').close();message('Saved.');}catch(e){message(e.message,true,'editorMessage');}finally{busy=false;$('editorSave').disabled=false;}};
+const canCloseEditor=()=>!busy&&(!editorBeforeClose||editorBeforeClose());
+$('closeEditor').onclick=()=>{if(canCloseEditor())$('editor').close();};
+$('editor').addEventListener('cancel',event=>{if(!canCloseEditor())event.preventDefault();});
+$('editor').addEventListener('close',()=>{if(!$('editor').open){$('editorFields').replaceChildren();editorSave=null;editorBeforeClose=null;}});
+$('editorForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('editorSave').disabled=true;$('closeEditor').disabled=true;try{await editorSave(Object.fromEntries(new FormData(e.currentTarget)));$('editor').close();message('Saved.');}catch(e){message(e.message,true,'editorMessage');}finally{busy=false;$('editorSave').disabled=false;$('closeEditor').disabled=false;}};
 function showLogin(){window.PHCSmartClinic?.close();window.PHCSmartClinic?.clearAccount();$('editor').close();$('editorFields').replaceChildren();editorSave=null;smartClinic=false;$('smartThemeNav').hidden=true;PHCPatientExport.clear();$('appView').hidden=true;$('loginView').hidden=false;content.replaceChildren();profile=null;settings=null;}
 async function enter(user,features){smartClinic=features.smartClinic===true&&Boolean(window.PHCSmartClinic);$('smartThemeNav').hidden=!smartClinic;if(smartClinic)window.PHCSmartClinic.init(user.id||user.email);$('password').value='';$('loginView').hidden=true;$('appView').hidden=false;$('accountEmail').textContent=user.email;await navigate('overview');}
 $('loginForm').onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const session=await api('doctor-auth',{action:'login',email:$('email').value.trim(),password:$('password').value},false);await enter(session.user,session);}catch(e){message(e.message,true,'loginMessage');}finally{b.disabled=false;}};
