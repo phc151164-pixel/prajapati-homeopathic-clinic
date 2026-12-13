@@ -672,11 +672,22 @@ const srv = http.createServer(async (req,res) => {
     await page.emulateMedia({media:'print'});
     const rxPrint = page.locator('#phc-case-print');
     await rxPrint.getByText('Synthetic catalog medicine',{exact:true}).waitFor();
+    const letterhead = rxPrint.locator('.phc-prescription-letterhead');
+    await letterhead.getByText('Dr. Umesh Prajapati',{exact:true}).waitFor();
+    await letterhead.getByRole('heading',{name:'Prajapati Homeopathic Clinic',exact:true}).waitFor();
+    assert.ok(await letterhead.getByRole('img',{name:'Prajapati Homeopathic Clinic logo'}).evaluate(img => img.complete && img.naturalWidth > 0));
+    assert.deepEqual(await letterhead.evaluate(el => {
+      const {display,textAlign} = getComputedStyle(el);
+      return {display,textAlign};
+    }),{display:'block',textAlign:'center'});
     await rxPrint.getByText('Follow-up date 2026-12-18',{exact:true}).waitFor();
-    await rxPrint.getByText('Synthetic patient',{exact:true}).waitFor();
-    assert.equal((await page.pdf()).subarray(0,5).toString(),'%PDF-');
+    await rxPrint.getByText('Pt. Name: Synthetic patient',{exact:true}).waitFor();
+    await rxPrint.getByText('Doctor’s Signature',{exact:true}).waitFor();
+    assert.equal(await page.title(),'PHC Prescription');
+    assert.equal((await page.pdf({preferCSSPageSize:true,displayHeaderFooter:true})).subarray(0,5).toString(),'%PDF-');
     await page.emulateMedia({media:'screen'});
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.title(),'Doctor Dashboard · PHC');
     await page.locator('#closeEditor').click();
     await page.setViewportSize({width:1440,height:1000});
     await page.evaluate(()=>navigator.serviceWorker.ready);

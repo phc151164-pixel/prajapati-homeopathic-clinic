@@ -1162,16 +1162,26 @@
       pick, status, potencies, rows, date);
 
     if (saved?.prescription?.length && saved.reviewed_at) {
-      panel.append(action('Print saved prescription', () => {
-        const output = node('article');
-        output.id = 'phc-case-print';
-        output.hidden = true;
+      panel.append(action('Print saved prescription', async () => {
         const logo = node('img');
         logo.src = '/assets/phc-logo.webp';
-        logo.alt = 'PHC';
-        logo.width = 64;
-        output.append(logo, node('h2', 'Prajapati Homeopathic Clinic'), node('h3', 'Prescription'));
-        for (const value of [visit.patientName, visit.patientCode, visit.visit_date ? 'Visit date ' + visit.visit_date : '']) {
+        logo.alt = 'Prajapati Homeopathic Clinic logo';
+        await logo.decode().catch(() => {});
+        if (!panel.isConnected) return;
+        const output = node('article');
+        output.id = 'phc-case-print';
+        output.className = 'phc-prescription-sheet';
+        output.hidden = true;
+        const letterhead = node('header');
+        letterhead.className = 'phc-prescription-letterhead';
+        letterhead.append(logo, node('h2', 'Prajapati Homeopathic Clinic'), node('p', 'Dr. Umesh Prajapati'));
+        output.append(letterhead, node('h3', 'Prescription'));
+        if (visit.patientName) {
+          const patient = node('p');
+          patient.append(node('strong', 'Pt. Name: '), node('span', visit.patientName));
+          output.append(patient);
+        }
+        for (const value of [visit.patientCode, visit.visit_date ? 'Visit date ' + visit.visit_date : '']) {
           if (value) output.append(node('p', value));
         }
         const table = node('table');
@@ -1186,10 +1196,18 @@
         output.append(table);
         if (saved.follow_up_on) output.append(node('p', 'Follow-up date ' + saved.follow_up_on));
         if (saved.follow_up) output.append(node('p', saved.follow_up));
-        output.append(node('p', 'Clinician signature _______________________'));
+        const signature = node('footer');
+        signature.className = 'phc-prescription-signature';
+        signature.append(node('span', 'Doctor’s Signature'));
+        output.append(signature);
         document.getElementById(output.id)?.remove();
         document.body.append(output);
-        window.addEventListener('afterprint', () => output.remove(), {once: true});
+        const dashboardTitle = document.title;
+        document.title = 'PHC Prescription';
+        window.addEventListener('afterprint', () => {
+          output.remove();
+          document.title = dashboardTitle;
+        }, {once: true});
         window.print();
       }));
     }
