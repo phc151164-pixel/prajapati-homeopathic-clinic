@@ -147,7 +147,7 @@ const srv = http.createServer(async (req,res) => {
       const recordings = [...(document?.recordings || []), ...(body.recordingId ? [body.recordingId] : [])];
       document={...body,visit_id:visitId,recordings,session_details:body.session,
         version:body.version+1,reviewed_at:body.reviewed?new Date().toISOString():null};
-      return json({document});
+      return json({document:body.reviewed ? [document] : document});
     }
     return json({error:'Unknown fixture endpoint'},404);
   }
@@ -730,7 +730,11 @@ const srv = http.createServer(async (req,res) => {
       }
     }
     assert.equal(await page.getByLabel('Follow-up date',{exact:true}).inputValue(),'2026-12-18');
-    assert.equal(await page.getByRole('button',{name:'Print saved prescription',exact:true}).count(),0);
+    const printRx = page.getByRole('button',{name:'Print prescription',exact:true});
+    await printRx.click();
+    await page.locator('#editorMessage').getByText(/Select the reviewed option/).waitFor();
+    assert.equal(await page.locator('#phc-case-print').count(),0);
+    assert.equal(document.reviewed_at,null);
     await page.getByLabel('Review status').selectOption('yes');
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});
@@ -740,10 +744,30 @@ const srv = http.createServer(async (req,res) => {
     await page.setViewportSize({width:390,height:844});
     await page.getByLabel('Follow-up date',{exact:true}).scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#editorFields').evaluate(element => element.scrollWidth <= element.clientWidth),true);
-    await page.getByRole('button',{name:'Print saved prescription',exact:true}).click();
+    const reviewedVersion = document.version;
+    await printRx.click();
+    await page.locator('#phc-case-print').waitFor({state:'attached'});
+    assert.equal(document.version,reviewedVersion);
+    assert.equal(await page.locator('#editor').isVisible(),true);
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await productCategory.selectOption('cosmetics');
+    await page.getByRole('button',{name:'Add product',exact:true}).click();
+    const newRow = page.getByRole('group',{name:'Cosmetics',exact:true}).last();
+    await newRow.getByLabel('Product name').fill('Synthetic product added after review');
+    await newRow.getByLabel('Duration (days)').fill('2');
+    await printRx.click();
+    await page.locator('#editorMessage').getByText(/Select the reviewed option/).waitFor();
+    assert.equal(await page.locator('#phc-case-print').count(),0);
+    assert.equal(document.version,reviewedVersion);
+    await page.getByLabel('Review status').selectOption('yes');
+    await printRx.click();
+    await page.locator('#editor').waitFor({state:'hidden'});
+    assert.equal(document.version,reviewedVersion+1);
+    assert.equal(document.prescription.at(-1).name,'Synthetic product added after review');
     await page.emulateMedia({media:'print'});
     const rxPrint = page.locator('#phc-case-print');
     await rxPrint.getByText('Synthetic catalog medicine',{exact:true}).waitFor();
+    await rxPrint.getByText('Synthetic product added after review',{exact:true}).waitFor();
     for (const {label,name,directions,quantity_ml} of products) {
       const row = rxPrint.getByRole('row').filter({hasText:name});
       await row.getByText(label,{exact:true}).waitFor();
@@ -779,7 +803,6 @@ const srv = http.createServer(async (req,res) => {
     await page.emulateMedia({media:'screen'});
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     assert.equal(await page.title(),'Doctor Dashboard · PHC');
-    await page.locator('#closeEditor').click();
     await page.setViewportSize({width:1440,height:1000});
     await page.evaluate(()=>navigator.serviceWorker.ready);
     assert.deepEqual(await page.evaluate(()=>caches.keys()),[]);

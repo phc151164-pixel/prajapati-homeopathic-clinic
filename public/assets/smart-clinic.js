@@ -1297,80 +1297,80 @@
       tinctureSearch, tinctures, tinctureStatus,
       pick, status, potencies, biochemicPotencies, rows, date);
 
-    if (saved?.prescription?.length && saved.reviewed_at) {
-      panel.append(action('Print saved prescription', async () => {
-        const logo = node('img');
-        logo.src = '/assets/phc-logo.webp';
-        logo.alt = 'Prajapati Homeopathic Clinic logo';
-        await logo.decode().catch(() => {});
-        if (!panel.isConnected) return;
-        const output = node('article');
-        output.id = 'phc-case-print';
-        output.className = 'phc-prescription-sheet';
-        output.hidden = true;
-        const letterhead = node('header');
-        letterhead.className = 'phc-prescription-letterhead';
-        letterhead.append(logo, node('h2', 'Prajapati Homeopathic Clinic'), node('p', 'Dr. Umesh Prajapati'));
-        output.append(letterhead, node('h3', 'Prescription'));
-        if (visit.patientName) {
-          const patient = node('p');
-          patient.append(node('strong', 'Pt. Name: '), node('span', visit.patientName));
-          output.append(patient);
+    const printButton = action('Print prescription', () => ui.submitEditor(printButton));
+    panel.append(printButton);
+    async function print(documentRecord) {
+      const logo = node('img');
+      logo.src = '/assets/phc-logo.webp';
+      logo.alt = 'Prajapati Homeopathic Clinic logo';
+      await logo.decode().catch(() => {});
+      if (!panel.isConnected) return;
+      const output = node('article');
+      output.id = 'phc-case-print';
+      output.className = 'phc-prescription-sheet';
+      output.hidden = true;
+      const letterhead = node('header');
+      letterhead.className = 'phc-prescription-letterhead';
+      letterhead.append(logo, node('h2', 'Prajapati Homeopathic Clinic'), node('p', 'Dr. Umesh Prajapati'));
+      output.append(letterhead, node('h3', 'Prescription'));
+      if (visit.patientName) {
+        const patient = node('p');
+        patient.append(node('strong', 'Pt. Name: '), node('span', visit.patientName));
+        output.append(patient);
+      }
+      if (visit.patientCode || visit.visit_date) {
+        const details = node('p');
+        details.className = 'phc-prescription-visit';
+        if (visit.patientCode) details.append(node('strong', 'Registration No.: ' + visit.patientCode));
+        if (visit.visit_date) {
+          const date = node('strong', 'Visit Date: ' + visit.visit_date);
+          date.className = 'phc-prescription-visit-date';
+          details.append(date);
         }
-        if (visit.patientCode || visit.visit_date) {
-          const details = node('p');
-          details.className = 'phc-prescription-visit';
-          if (visit.patientCode) details.append(node('strong', 'Registration No.: ' + visit.patientCode));
-          if (visit.visit_date) {
-            const date = node('strong', 'Visit Date: ' + visit.visit_date);
-            date.className = 'phc-prescription-visit-date';
-            details.append(date);
-          }
-          output.append(details);
+        output.append(details);
+      }
+      const table = node('table');
+      table.className = 'phc-prescription-print';
+      const header = table.createTHead().insertRow();
+      const hasQuantity = documentRecord.prescription.some(item => item.quantity_ml);
+      for (const label of ['Medicine', 'Potency', ...(hasQuantity ? ['Quantity'] : []), 'Days', 'Directions']) {
+        header.append(node('th', label));
+      }
+      const body = table.createTBody();
+      for (const {name, potency, days, directions, category, quantity_ml} of documentRecord.prescription) {
+        const row = body.insertRow();
+        const item = row.insertCell();
+        item.append(node('span', name));
+        if (category && category !== 'medicine') {
+          item.append(node('br'), node('small', prescriptionCategories.get(category)));
         }
-        const table = node('table');
-        table.className = 'phc-prescription-print';
-        const header = table.createTHead().insertRow();
-        const hasQuantity = saved.prescription.some(item => item.quantity_ml);
-        for (const label of ['Medicine', 'Potency', ...(hasQuantity ? ['Quantity'] : []), 'Days', 'Directions']) {
-          header.append(node('th', label));
-        }
-        const body = table.createTBody();
-        for (const {name, potency, days, directions, category, quantity_ml} of saved.prescription) {
-          const row = body.insertRow();
-          const item = row.insertCell();
-          item.append(node('span', name));
-          if (category && category !== 'medicine') {
-            item.append(node('br'), node('small', prescriptionCategories.get(category)));
-          }
-          row.insertCell().textContent = potency || '—';
-          if (hasQuantity) row.insertCell().textContent = quantity_ml ? quantity_ml + ' mL' : '—';
-          row.insertCell().textContent = days;
-          row.insertCell().textContent = directions || '—';
-        }
-        output.append(table);
-        if (saved.follow_up_on) {
-          const followUp = node('p');
-          followUp.append(node('strong', 'Follow-up Date: ' + saved.follow_up_on));
-          output.append(followUp);
-        }
-        if (saved.follow_up) output.append(node('p', saved.follow_up));
-        const signature = node('footer');
-        signature.className = 'phc-prescription-signature';
-        signature.append(node('span', 'Doctor’s Signature'));
-        output.append(signature);
-        document.getElementById(output.id)?.remove();
-        document.body.append(output);
-        const dashboardTitle = document.title;
-        document.title = 'PHC Prescription';
-        window.addEventListener('afterprint', () => {
-          output.remove();
-          document.title = dashboardTitle;
-        }, {once: true});
-        window.print();
-      }));
+        row.insertCell().textContent = potency || '—';
+        if (hasQuantity) row.insertCell().textContent = quantity_ml ? quantity_ml + ' mL' : '—';
+        row.insertCell().textContent = days;
+        row.insertCell().textContent = directions || '—';
+      }
+      output.append(table);
+      if (documentRecord.follow_up_on) {
+        const followUp = node('p');
+        followUp.append(node('strong', 'Follow-up Date: ' + documentRecord.follow_up_on));
+        output.append(followUp);
+      }
+      if (documentRecord.follow_up) output.append(node('p', documentRecord.follow_up));
+      const signature = node('footer');
+      signature.className = 'phc-prescription-signature';
+      signature.append(node('span', 'Doctor’s Signature'));
+      output.append(signature);
+      document.getElementById(output.id)?.remove();
+      document.body.append(output);
+      const dashboardTitle = document.title;
+      document.title = 'PHC Prescription';
+      window.addEventListener('afterprint', () => {
+        output.remove();
+        document.title = dashboardTitle;
+      }, {once: true});
+      window.print();
     }
-    return {panel, updateChoices, values: () => Array.from(controls.values(), ({
+    return {panel, print, printButton, updateChoices, values: () => Array.from(controls.values(), ({
       category, nameInput, strengthInput, daysInput, directionsInput, timing
     }) => ({
       name: nameInput.value.trim(), potency: category === 'mother-tincture' ? '' : strengthInput.value.trim(),
@@ -1442,7 +1442,7 @@
     const sources = orderedRepertories(repertorySources);
     const request = ++consultationRequest;
     try {
-      const {document: saved} = await ui.api(endpoint + '?section=consultation&visitId=' + visit.id);
+      let {document: saved} = await ui.api(endpoint + '?section=consultation&visitId=' + visit.id);
       if (request !== consultationRequest) return;
       const consent = consultationConsent(Boolean(saved));
       const prescription = prescriptionEditor(saved, visit, ui);
@@ -1953,13 +1953,27 @@
       let pendingAudio;
       const getAudio = () => recorder.currentAudio?.() || (consent.allowsUpload() && upload.currentAudio());
       const hasUnsavedAudio = () => Boolean(recorder.isCapturing?.() || getAudio());
-      const initialPrescription = JSON.stringify(prescription.values());
+      let initialPrescription = JSON.stringify(prescription.values());
       const followUpDate = prescription.panel.querySelector('input[name="follow_up_on"]');
-      ui.modal('Consultation document', [consent.box, ...panels], async values => {
+      ui.modal('Consultation document', [consent.box, ...panels], async (values, submitter) => {
+        const printing = submitter === prescription.printButton;
+        const items = prescription.values();
+        if (printing) {
+          if (!items.length) throw Error('Add a product before printing a prescription.');
+          if (saved?.reviewed_at && JSON.stringify(items) === initialPrescription &&
+              values.follow_up_on === (saved.follow_up_on || '') && values.follow_up === (saved.follow_up || '')) {
+            ui.message('', false, 'editorMessage');
+            await prescription.print(saved);
+            return false;
+          }
+          if (values.reviewed !== 'yes') {
+            fields[3].querySelector('select').focus();
+            throw Error('Select the reviewed option in Review status, then click Print prescription to save and print these changes.');
+          }
+        }
         if (recorder.isCapturing?.()) throw Error('Stop the recording before saving this visit.');
         const file = getAudio();
         const keepAudio = consent.allowsStorage();
-        const items = prescription.values();
         if (items.some(item => !item.name || requiresPotency(item.category) && !item.potency)) {
           throw Error('Enter a name for each item and a potency for medicine or biochemical salts.');
         }
@@ -1995,7 +2009,7 @@
           throw Error('Choose the consent option that includes private visit storage to keep the audio.');
         }
         ui.message('Saving consultation…', false, 'editorMessage');
-        await ui.api(endpoint, {
+        const result = await ui.api(endpoint, {
           action: 'consultation', visitId: visit.id, version: saved?.version || 0,
           history: draftChart(values.history), observations: values.observations, follow_up: values.follow_up,
           prescription: items, follow_up_on: values.follow_up_on || null,
@@ -2005,6 +2019,15 @@
           consent: ['notes', 'record', 'record-transcribe', 'upload'].includes(values.consent),
           reviewed: values.reviewed === 'yes'
         });
+        if (printing) {
+          const record = Array.isArray(result.document) ? result.document[0] : result.document;
+          if (record?.version) saved = record;
+          if (!record?.reviewed_at || !record.prescription?.length) {
+            throw Error('Consultation saved. Reopen the reviewed consultation to print its prescription.');
+          }
+          initialPrescription = JSON.stringify(items);
+          await prescription.print(record);
+        }
       }, {workspace: true, beforeClose: () => {
         const edited = ['history','observations','follow_up'].some((key, index) =>
           fields[index].querySelector('textarea').value !== (saved?.[key] || '')) ||
