@@ -234,6 +234,8 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
   .phc-prescription-letterhead img { display: block; width: 33mm; height: auto; margin: 0 auto 2mm; }
   .phc-prescription-letterhead h2 { color: #174a32; font-size: 17pt; margin: 0; }
   .phc-prescription-letterhead p { margin: 1mm 0 5mm; font-weight: 700; }
+  .phc-prescription-visit { display: flex; gap: 4mm; margin: 0 0 3mm; break-inside: avoid; }
+  .phc-prescription-visit-date { margin-inline-start: auto; text-align: right; }
   .phc-prescription-print { width: 100%; border-collapse: collapse; }
   .phc-prescription-print :is(th, td) {
     border: 1px solid #777;
@@ -243,6 +245,7 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
     background: white;
     overflow-wrap: anywhere;
   }
+  .phc-prescription-print th { font-weight: 700; }
   .phc-prescription-print tr { break-inside: avoid; }
   .phc-prescription-signature { margin-top: 12mm; text-align: right; break-inside: avoid; }
   .phc-prescription-signature span {

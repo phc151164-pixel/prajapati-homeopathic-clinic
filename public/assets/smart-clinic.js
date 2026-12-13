@@ -1181,8 +1181,16 @@
           patient.append(node('strong', 'Pt. Name: '), node('span', visit.patientName));
           output.append(patient);
         }
-        for (const value of [visit.patientCode, visit.visit_date ? 'Visit date ' + visit.visit_date : '']) {
-          if (value) output.append(node('p', value));
+        if (visit.patientCode || visit.visit_date) {
+          const details = node('p');
+          details.className = 'phc-prescription-visit';
+          if (visit.patientCode) details.append(node('strong', 'Registration No.: ' + visit.patientCode));
+          if (visit.visit_date) {
+            const date = node('strong', 'Visit Date: ' + visit.visit_date);
+            date.className = 'phc-prescription-visit-date';
+            details.append(date);
+          }
+          output.append(details);
         }
         const table = node('table');
         table.className = 'phc-prescription-print';
@@ -1194,7 +1202,11 @@
           for (const value of [name, potency, days, directions || '—']) row.insertCell().textContent = value;
         }
         output.append(table);
-        if (saved.follow_up_on) output.append(node('p', 'Follow-up date ' + saved.follow_up_on));
+        if (saved.follow_up_on) {
+          const followUp = node('p');
+          followUp.append(node('strong', 'Follow-up Date: ' + saved.follow_up_on));
+          output.append(followUp);
+        }
         if (saved.follow_up) output.append(node('p', saved.follow_up));
         const signature = node('footer');
         signature.className = 'phc-prescription-signature';

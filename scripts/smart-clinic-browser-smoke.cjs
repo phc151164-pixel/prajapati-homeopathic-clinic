@@ -680,7 +680,19 @@ const srv = http.createServer(async (req,res) => {
       const {display,textAlign} = getComputedStyle(el);
       return {display,textAlign};
     }),{display:'block',textAlign:'center'});
-    await rxPrint.getByText('Follow-up date 2026-12-18',{exact:true}).waitFor();
+    const visitDetails = rxPrint.locator('.phc-prescription-visit');
+    await visitDetails.getByText('Registration No.: PHC-000001',{exact:true}).waitFor();
+    await visitDetails.getByText('Visit Date: 2026-11-25',{exact:true}).waitFor();
+    assert.ok(await visitDetails.evaluate(row => {
+      const [registration,date] = row.querySelectorAll('strong');
+      return getComputedStyle(row).display === 'flex' &&
+        registration.getBoundingClientRect().left < date.getBoundingClientRect().left &&
+        getComputedStyle(date).textAlign === 'right';
+    }));
+    assert.equal(await rxPrint.getByText('Follow-up Date: 2026-12-18',{exact:true})
+      .evaluate(el => getComputedStyle(el).fontWeight),'700');
+    assert.deepEqual(await rxPrint.getByRole('columnheader').evaluateAll(headers =>
+      headers.map(header => getComputedStyle(header).fontWeight)), ['700','700','700','700']);
     await rxPrint.getByText('Pt. Name: Synthetic patient',{exact:true}).waitFor();
     await rxPrint.getByText('Doctor’s Signature',{exact:true}).waitFor();
     assert.equal(await page.title(),'PHC Prescription');
