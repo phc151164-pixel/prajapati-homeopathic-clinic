@@ -1094,6 +1094,63 @@
   ]);
   const requiresPotency = category => category === undefined || category === 'medicine' || category === 'biochemical-salts';
   const tinctureQuantities = [10, 15, 30, 50, 100];
+  const quantityUnits = [
+    ['count', 'Number only'], ['dram', 'dram'], ['mL', 'mL'], ['g', 'g'],
+    ['tablets', 'tablets'], ['capsules', 'capsules'], ['packs', 'packs']
+  ];
+  const prescriptionQuantity = item => item.quantity || (item.quantity_ml ? {amount:item.quantity_ml,unit:'mL'} : null);
+
+  function quantityText(quantity) {
+    if (!quantity) return '';
+    return quantity.unit === 'count' ? String(quantity.amount) : quantity.amount + ' ' + quantity.unit;
+  }
+
+  function prescriptionQuantityEditor(entry, isTincture, ui) {
+    const box = node('div');
+    box.className = 'phc-prescription-quantity';
+    const existing = prescriptionQuantity(entry);
+    const presets = [...[1,2,4].map(amount => ({amount,unit:'dram'})),
+      ...tinctureQuantities.map(amount => ({amount,unit:'mL'}))];
+    const byValue = new Map(presets.map(preset => [preset.amount + ':' + preset.unit, preset]));
+    const existingKey = existing && existing.amount + ':' + existing.unit;
+    const initial = existing ? (byValue.has(existingKey) ? existingKey : 'custom') : '';
+    const picker = ui.field('', 'Quantity', 'select', initial, [
+      ['', isTincture ? 'Select quantity' : 'Select quantity (optional)'],
+      ...Array.from(byValue, ([key, preset]) => [key, quantityText(preset)]),
+      ['custom', 'Other quantity']
+    ]);
+    const custom = node('div');
+    custom.className = 'phc-prescription-custom-quantity';
+    const amount = ui.field('', 'Quantity amount', 'number', existing?.amount);
+    const unit = ui.field('', 'Quantity unit', 'select', existing?.unit || 'count', quantityUnits);
+    const select = picker.querySelector('select');
+    const number = amount.querySelector('input');
+    const unitSelect = unit.querySelector('select');
+    for (const control of [select, number, unitSelect]) control.removeAttribute('name');
+    select.setAttribute('aria-label', 'Quantity');
+    unitSelect.setAttribute('aria-label', 'Quantity unit');
+    select.required = isTincture;
+    number.min = '0.01';
+    number.max = '999999';
+    number.step = '0.01';
+    function showCustom() {
+      const editing = select.value === 'custom';
+      custom.hidden = number.disabled = unitSelect.disabled = !editing;
+      number.required = editing;
+    }
+    select.addEventListener('change', showCustom);
+    showCustom();
+    custom.append(amount, unit);
+    box.append(picker, custom);
+    return {box, values: () => {
+      const quantity = select.value === 'custom'
+        ? {amount:number.valueAsNumber,unit:unitSelect.value}
+        : byValue.get(select.value);
+      if (!quantity) return {};
+      return isTincture && quantity.unit === 'mL' && tinctureQuantities.includes(quantity.amount)
+        ? {quantity_ml:quantity.amount} : {quantity};
+    }};
+  }
   const tissueSalts = [
     ['Calcarea Fluorica', 'CF'], ['Calcarea Phosphorica', 'CP'], ['Calcarea Sulphurica', 'CS'],
     ['Ferrum Phosphoricum', 'FP'], ['Kali Muriaticum', 'KM'], ['Kali Phosphoricum', 'KP'],
@@ -1105,7 +1162,7 @@
   function prescriptionTimings(directions) {
     const box = node('fieldset');
     box.className = 'phc-prescription-timings';
-    box.append(node('legend', 'Timing (optional)'));
+    box.append(node('legend', 'Directions · timing (optional)'));
     const [schedule, ...notes] = directions.value.split(' — ');
     const stored = schedule.split(', ');
     const recognized = stored.every(time => directionTimes.includes(time));
@@ -1228,39 +1285,34 @@
       const row = node('fieldset');
       row.className = 'phc-prescription-row';
       const name = ui.field('', medicine ? 'Medicine name' : 'Product name', 'text', entry.name);
-      const strength = isTincture
-        ? ui.field('', 'Quantity (mL)', 'select', entry.quantity_ml || '',
-          [['', 'Select quantity'], ...tinctureQuantities.map(amount => [String(amount), amount + ' mL'])])
-        : ui.field('', requiresPotency(category) ? 'Potency' : 'Strength (optional)', 'text', entry.potency);
+      const strength = ui.field('', requiresPotency(category) ? 'Potency' : 'Strength (optional)', 'text', entry.potency);
       const days = ui.field('', 'Duration (days)', 'number', entry.days);
       const directions = ui.field('', 'Directions (optional)', 'text', entry.directions);
-      const inputs = [name, strength, days, directions].map(label => label.querySelector('input,select'));
+      const inputs = [name, strength, days, directions].map(label => label.querySelector('input'));
       const [nameInput, strengthInput, daysInput, directionsInput] = inputs;
       for (const input of inputs) input.removeAttribute('name');
       nameInput.required = daysInput.required = true;
       nameInput.maxLength = 150;
-      strengthInput.required = isTincture || requiresPotency(category);
-      if (isTincture) strengthInput.setAttribute('aria-label', 'Quantity (mL)');
-      else {
-        strengthInput.maxLength = 32;
-        if (strengthInput.required) strengthInput.setAttribute('list',
-          category === 'biochemical-salts' ? biochemicPotencies.id : potencies.id);
-      }
+      strengthInput.maxLength = 32;
+      strengthInput.required = requiresPotency(category);
+      if (strengthInput.required) strengthInput.setAttribute('list',
+        category === 'biochemical-salts' ? biochemicPotencies.id : potencies.id);
       daysInput.min = '1';
       daysInput.max = '3650';
       daysInput.step = '1';
       directionsInput.maxLength = 180;
-      const timing = category === 'biochemical-salts' ? prescriptionTimings(directionsInput) : null;
+      const timing = prescriptionTimings(directionsInput);
+      const quantity = prescriptionQuantityEditor(entry, isTincture, ui);
       const remove = action(medicine ? 'Remove medicine' : 'Remove product', () => {
         controls.delete(row);
         row.remove();
         syncButtons();
         (activePicker() || categoryPicker).focus();
       });
-      row.append(node('legend', prescriptionCategories.get(category)), name, strength, days);
-      if (timing) row.append(timing.box);
-      row.append(directions, remove);
-      controls.set(row, {category, nameInput, strengthInput, daysInput, directionsInput, timing});
+      row.append(node('legend', prescriptionCategories.get(category)), name);
+      if (!isTincture) row.append(strength);
+      row.append(days, quantity.box, timing.box, directions, remove);
+      controls.set(row, {category, nameInput, strengthInput, daysInput, timing, quantity});
       rows.append(row);
       syncButtons();
       return nameInput;
@@ -1332,12 +1384,13 @@
       const table = node('table');
       table.className = 'phc-prescription-print';
       const header = table.createTHead().insertRow();
-      const hasQuantity = documentRecord.prescription.some(item => item.quantity_ml);
+      const hasQuantity = documentRecord.prescription.some(prescriptionQuantity);
       for (const label of ['Medicine', 'Potency', ...(hasQuantity ? ['Quantity'] : []), 'Days', 'Directions']) {
         header.append(node('th', label));
       }
       const body = table.createTBody();
-      for (const {name, potency, days, directions, category, quantity_ml} of documentRecord.prescription) {
+      for (const entry of documentRecord.prescription) {
+        const {name, potency, days, directions, category} = entry;
         const row = body.insertRow();
         const item = row.insertCell();
         item.append(node('span', name));
@@ -1345,7 +1398,7 @@
           item.append(node('br'), node('small', prescriptionCategories.get(category)));
         }
         row.insertCell().textContent = potency || '—';
-        if (hasQuantity) row.insertCell().textContent = quantity_ml ? quantity_ml + ' mL' : '—';
+        if (hasQuantity) row.insertCell().textContent = quantityText(prescriptionQuantity(entry)) || '—';
         row.insertCell().textContent = days;
         row.insertCell().textContent = directions || '—';
       }
@@ -1371,12 +1424,12 @@
       window.print();
     }
     return {panel, print, printButton, updateChoices, values: () => Array.from(controls.values(), ({
-      category, nameInput, strengthInput, daysInput, directionsInput, timing
+      category, nameInput, strengthInput, daysInput, timing, quantity
     }) => ({
       name: nameInput.value.trim(), potency: category === 'mother-tincture' ? '' : strengthInput.value.trim(),
-      days: daysInput.valueAsNumber, directions: timing ? timing.value() : directionsInput.value.trim(),
+      days: daysInput.valueAsNumber, directions: timing.value(),
       ...(category === 'medicine' ? {} : {category}),
-      ...(category === 'mother-tincture' ? {quantity_ml: Number(strengthInput.value)} : {})
+      ...quantity.values()
     }))};
   }
 
@@ -1391,9 +1444,10 @@
       }
       if (prescription.length) {
         const list = node('ul');
-        for (const {name, potency, days, directions, category, quantity_ml} of prescription) {
+        for (const entry of prescription) {
+          const {name, potency, days, directions, category} = entry;
           const type = category !== 'medicine' && prescriptionCategories.get(category);
-          list.append(node('li', [name, potency, quantity_ml && quantity_ml + ' mL', days + ' days', directions, type]
+          list.append(node('li', [name, potency, quantityText(prescriptionQuantity(entry)), days + ' days', directions, type]
             .filter(Boolean).join(' · ')));
         }
         box.append(node('h4', 'Previous prescription'), list);

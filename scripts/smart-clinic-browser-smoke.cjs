@@ -629,6 +629,8 @@ const srv = http.createServer(async (req,res) => {
     await page.getByLabel('Potency',{exact:true}).fill('Test potency');
     await page.getByLabel('Duration (days)',{exact:true}).fill('3');
     await page.getByLabel('Directions (optional)').fill('Synthetic directions');
+    await page.getByLabel('Quantity',{exact:true}).selectOption({label:'1 dram'});
+    await page.getByRole('group',{name:'Medicine',exact:true}).getByRole('checkbox',{name:'Morning',exact:true}).check();
     await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
     await page.getByLabel('Medicine name',{exact:true}).last().fill('Manual test');
     await page.getByRole('button',{name:'Remove medicine',exact:true}).last().click();
@@ -640,12 +642,14 @@ const srv = http.createServer(async (req,res) => {
         times:['Morning','Night'],note:'Synthetic note — preserved',directions:'Morning, Night — Synthetic note — preserved'},
       {category:'biochemical-salts',label:'Biochemical Salts',name:'BC 28',potency:'24X',days:2,
         times:['Afternoon','Evening'],directions:'Afternoon, Evening'},
-      {category:'cosmetics',label:'Cosmetics',name:'Synthetic cosmetic',potency:'',days:2,directions:''},
-      {category:'herbal-products',label:'Herbal Products',name:'Synthetic herbal product',potency:'',days:2,directions:''},
+      {category:'cosmetics',label:'Cosmetics',name:'Synthetic cosmetic',potency:'',days:2,
+        directions:'Evening',quantity:{amount:7,unit:'count'}},
+      {category:'herbal-products',label:'Herbal Products',name:'Synthetic herbal product',potency:'',days:2,
+        directions:'Evening',quantity:{amount:2.5,unit:'g'}},
       {category:'mother-tincture',label:'Mother Tincture',name:'Abies Canadensis',potency:'',days:2,directions:'',quantity_ml:30}
     ];
     const biochemicalPicker = page.getByLabel('Select biochemical salt or Bio-Combination',{exact:true});
-    for (const {category,label,name,potency,days,times,note,quantity_ml} of products) {
+    for (const {category,label,name,potency,days,times,note,quantity_ml,quantity} of products) {
       await productCategory.selectOption(category);
       assert.equal(await medicinePicker.isVisible(),false);
       if (times) {
@@ -678,13 +682,24 @@ const srv = http.createServer(async (req,res) => {
         if (note) await row.getByLabel('Directions (optional)').fill(note);
       } else if (quantity_ml) {
         assert.equal(await row.getByLabel('Product name',{exact:true}).inputValue(),name);
-        const quantity = row.getByLabel('Quantity (mL)',{exact:true});
-        assert.deepEqual(await quantity.locator('option').allTextContents(),
-          ['Select quantity','10 mL','15 mL','30 mL','50 mL','100 mL']);
-        assert.equal(await quantity.inputValue(),'');
-        await quantity.selectOption(String(quantity_ml));
+        const quantityPicker = row.getByLabel('Quantity',{exact:true});
+        assert.deepEqual(await quantityPicker.locator('option').allTextContents(),
+          ['Select quantity','1 dram','2 dram','4 dram','10 mL','15 mL','30 mL','50 mL','100 mL','Other quantity']);
+        assert.equal(await quantityPicker.inputValue(),'');
+        await quantityPicker.selectOption({label:quantity_ml + ' mL'});
       } else {
         await row.getByLabel('Product name',{exact:true}).fill(name);
+      }
+      const quantityPicker = row.getByLabel('Quantity',{exact:true});
+      for (const label of ['1 dram','2 dram','4 dram']) {
+        assert.equal(await quantityPicker.locator('option').filter({hasText:new RegExp('^' + label + '$')}).count(),1);
+      }
+      assert.equal(await row.getByRole('checkbox',{name:'Morning',exact:true}).count(),1);
+      if (quantity) {
+        await quantityPicker.selectOption({label:'Other quantity'});
+        await row.getByLabel('Quantity amount').fill(String(quantity.amount));
+        await row.getByLabel('Quantity unit').selectOption(quantity.unit);
+        await row.getByRole('checkbox',{name:'Evening',exact:true}).check();
       }
       if (!potency && !quantity_ml) assert.equal(await row.getByLabel('Strength (optional)',{exact:true}).getAttribute('required'),null);
       await row.getByLabel('Duration (days)',{exact:true}).fill(String(days));
@@ -695,9 +710,10 @@ const srv = http.createServer(async (req,res) => {
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.equal(document.reviewed_at,null);
     assert.deepEqual(document.prescription,[
-      {name:'Synthetic catalog medicine',potency:'Test potency',days:3,directions:'Synthetic directions'},
-      ...products.map(({category,name,potency,days,directions,quantity_ml}) =>
-        ({category,name,potency,days,directions,...(quantity_ml ? {quantity_ml} : {})}))
+      {name:'Synthetic catalog medicine',potency:'Test potency',days:3,directions:'Morning — Synthetic directions',
+        quantity:{amount:1,unit:'dram'}},
+      ...products.map(({category,name,potency,days,directions,quantity_ml,quantity}) =>
+        ({category,name,potency,days,directions,...(quantity_ml ? {quantity_ml} : {}),...(quantity ? {quantity} : {})}))
     ]);
     assert.equal(document.follow_up_on,'2026-12-18');
     assert.deepEqual(document.recordings,[recordingId]);
@@ -714,15 +730,20 @@ const srv = http.createServer(async (req,res) => {
     await page.getByText('Previous transcript',{exact:true}).click();
     const prior = page.getByText('Previous consultation for comparison',{exact:true}).locator('..');
     await prior.getByText(/ghutne mein dard/).first().waitFor();
-    await prior.getByText(/Synthetic catalog medicine · Test potency · 3 days/).waitFor();
+    await prior.getByText(/Synthetic catalog medicine · Test potency · 1 dram · 3 days/).waitFor();
     assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Synthetic catalog medicine');
     const medicineRow = page.getByRole('group',{name:'Medicine',exact:true});
     assert.equal(await medicineRow.getByLabel('Potency',{exact:true}).inputValue(),'Test potency');
     assert.equal(await medicineRow.getByLabel('Duration (days)',{exact:true}).inputValue(),'3');
-    for (const [index,{label,name,times,note,quantity_ml}] of products.entries()) {
+    for (const [index,{label,name,times,note,quantity_ml,quantity}] of products.entries()) {
       const row = page.getByRole('group',{name:label,exact:true}).nth(times ? index : 0);
       assert.equal(await row.getByLabel('Product name').inputValue(),name);
-      if (quantity_ml) assert.equal(await row.getByLabel('Quantity (mL)').inputValue(),String(quantity_ml));
+      if (quantity_ml) assert.equal(await row.getByLabel('Quantity',{exact:true}).inputValue(),quantity_ml + ':mL');
+      if (quantity) {
+        assert.equal(await row.getByLabel('Quantity amount').inputValue(),String(quantity.amount));
+        assert.equal(await row.getByLabel('Quantity unit').inputValue(),quantity.unit);
+        assert.equal(await row.getByRole('checkbox',{name:'Evening',exact:true}).isChecked(),true);
+      }
       if (times) {
         assert.equal(await row.getByRole('checkbox',{checked:true}).count(),times.length);
         for (const time of times) assert.equal(await row.getByRole('checkbox',{name:time,exact:true}).isChecked(),true);
@@ -755,6 +776,7 @@ const srv = http.createServer(async (req,res) => {
     const newRow = page.getByRole('group',{name:'Cosmetics',exact:true}).last();
     await newRow.getByLabel('Product name').fill('Synthetic product added after review');
     await newRow.getByLabel('Duration (days)').fill('2');
+    await newRow.getByLabel('Quantity',{exact:true}).selectOption({label:'4 dram'});
     await printRx.click();
     await page.locator('#editorMessage').getByText(/Select the reviewed option/).waitFor();
     assert.equal(await page.locator('#phc-case-print').count(),0);
@@ -768,11 +790,17 @@ const srv = http.createServer(async (req,res) => {
     const rxPrint = page.locator('#phc-case-print');
     await rxPrint.getByText('Synthetic catalog medicine',{exact:true}).waitFor();
     await rxPrint.getByText('Synthetic product added after review',{exact:true}).waitFor();
-    for (const {label,name,directions,quantity_ml} of products) {
+    await rxPrint.getByRole('cell',{name:'1 dram',exact:true}).waitFor();
+    await rxPrint.getByRole('cell',{name:'4 dram',exact:true}).waitFor();
+    for (const {label,name,directions,quantity_ml,quantity} of products) {
       const row = rxPrint.getByRole('row').filter({hasText:name});
       await row.getByText(label,{exact:true}).waitFor();
       if (directions) await row.getByText(directions,{exact:true}).waitFor();
       if (quantity_ml) await row.getByRole('cell',{name:quantity_ml + ' mL',exact:true}).waitFor();
+      if (quantity) {
+        const formatted = quantity.unit === 'count' ? String(quantity.amount) : quantity.amount + ' ' + quantity.unit;
+        await row.getByRole('cell',{name:formatted,exact:true}).waitFor();
+      }
     }
     const letterhead = rxPrint.locator('.phc-prescription-letterhead');
     await letterhead.getByText('Dr. Umesh Prajapati',{exact:true}).waitFor();

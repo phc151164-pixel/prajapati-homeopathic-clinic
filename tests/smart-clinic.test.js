@@ -155,6 +155,12 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     const tincture = {...cosmetic,name:'Synthetic tincture',category:'mother-tincture',quantity_ml:30};
     assert.equal((await handler(event('POST', {}, {...rx, prescription:[tincture]}))).statusCode, 200);
     assert.deepEqual(JSON.parse(requests.at(-1).options.body).p_prescription, [tincture]);
+    const quantified = {...prescription[0],quantity:{amount:2,unit:'dram'}};
+    assert.equal((await handler(event('POST', {}, {...rx, prescription:[quantified]}))).statusCode, 200);
+    assert.deepEqual(JSON.parse(requests.at(-1).options.body).p_prescription, [{...quantified,name:'Synthetic catalog medicine'}]);
+    for (const quantity of [{amount:0,unit:'dram'}, {amount:1,unit:'unknown'}, {amount:1.001,unit:'dram'}, '1 dram']) {
+      assert.equal((await handler(event('POST', {}, {...rx, prescription:[{...cosmetic,quantity}]}))).statusCode, 400);
+    }
     for (const amount of [undefined, '30', 20, null]) {
       assert.equal((await handler(event('POST', {}, {...rx, prescription:[{...tincture,quantity_ml:amount}]}))).statusCode, 400);
     }

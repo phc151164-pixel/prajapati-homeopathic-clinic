@@ -12,6 +12,7 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const consultationFields = ['history', 'observations', 'follow_up'];
 const prescriptionCategories = new Set(['medicine','biochemical-salts','cosmetics','herbal-products','mother-tincture']);
 const tinctureQuantities = new Set([10, 15, 30, 50, 100]);
+const prescriptionQuantityUnits = new Set(['count','dram','mL','g','tablets','capsules','packs']);
 const audioBucket = 'phc-consultation-audio';
 const storageRoute = '/storage/v1';
 const audioTypes = new Set(['audio/webm','audio/mp4','audio/ogg','audio/wav','audio/mpeg','audio/aac','audio/x-m4a','audio/x-wav']);
@@ -49,13 +50,22 @@ function validFollowUp(date) {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
 
+function validQuantity({category, quantity_ml, quantity}) {
+  if (quantity === undefined) {
+    return category === 'mother-tincture' ? tinctureQuantities.has(quantity_ml) : quantity_ml === undefined;
+  }
+  return quantity_ml === undefined && quantity && typeof quantity.amount === 'number' &&
+    quantity.amount >= 0.01 && quantity.amount <= 999999 &&
+    Number(quantity.amount.toFixed(2)) === quantity.amount && prescriptionQuantityUnits.has(quantity.unit);
+}
+
 function validPrescription(rows) {
   return Array.isArray(rows) && rows.length <= 12 && rows.every(row =>
     [row?.name, row?.potency, row?.directions].every(value => typeof value === 'string' && !/[\u0000-\u001f\u007f]/u.test(value)) &&
     (row.category === undefined || prescriptionCategories.has(row.category)) &&
     row.name.trim() && row.name.length <= 150 && row.potency.length <= 32 &&
     (row.category === 'cosmetics' || row.category === 'herbal-products' || row.category === 'mother-tincture' || row.potency.trim()) &&
-    (row.category === 'mother-tincture' ? tinctureQuantities.has(row.quantity_ml) : row.quantity_ml === undefined) &&
+    validQuantity(row) &&
     row.directions.length <= 180 && Number.isInteger(row.days) && row.days >= 1 && row.days <= 3650);
 }
 
@@ -215,9 +225,10 @@ exports.handler = async event => {
         if (!validPrescription(body.prescription) || !validFollowUp(body.follow_up_on)) {
           return json(400, {error: 'Check the follow-up date and each item. Enter potency for medicines and biochemical salts, and select a quantity for Mother Tincture.'});
         }
-        details.p_prescription = body.prescription.map(({name, potency, days, directions, category, quantity_ml}) =>
+        details.p_prescription = body.prescription.map(({name, potency, days, directions, category, quantity_ml, quantity}) =>
           ({name: name.trim(), potency: potency.trim(), days, directions: directions.trim(), ...(category ? {category} : {}),
-            ...(category === 'mother-tincture' ? {quantity_ml} : {})}));
+            ...(quantity_ml === undefined ? {} : {quantity_ml}),
+            ...(quantity ? {quantity:{amount:quantity.amount,unit:quantity.unit}} : {})}));
         details.p_follow_up_on = body.follow_up_on;
       }
       if (!consultationFields.some(field => body[field].trim()) && !details.p_session?.transcript &&

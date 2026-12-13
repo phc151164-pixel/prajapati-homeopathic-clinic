@@ -218,6 +218,13 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
 }
 .phc-prescription-row label { margin: 0; }
 .phc-prescription-row > :is(label:first-of-type, label:last-of-type, button) { grid-column: 1 / -1; }
+.phc-prescription-quantity { grid-column: 1 / -1; }
+.phc-prescription-custom-quantity:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+  margin-top: .5rem;
+}
 .phc-prescription-timings {
   grid-column: 1 / -1;
   min-width: 0;
