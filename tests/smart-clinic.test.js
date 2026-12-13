@@ -535,6 +535,19 @@ test('prescription picker keeps only the highest verified grade ties in each edi
   assert.deepEqual(highestGradeMedicines([entry('one','Unverified edition',[['Unchecked',null]])]), []);
 });
 
+test('medicine results combine selected repertory rubrics and exclude unverified grades from totals', () => {
+  const {rankedMedicines} = require('../public/assets/smart-clinic.js');
+  const first = {id:'1',edition:'One',medicines:[{name:'Alpha',grade:2},{name:'Beta',grade:4},
+    {name:'Gamma',grade:1},{name:'Gamma',grade:2}]};
+  const second = {id:'1',edition:'Two',medicines:[{name:'alpha',grade:null},{name:'Beta',grade:3}]};
+  const third = {id:'2',edition:'One',medicines:[{name:'Alpha',grade:3}]};
+  assert.deepEqual(rankedMedicines([first, second, third, first]), [
+    {name:'Alpha',matched:3,graded:2,total:5},
+    {name:'Beta',matched:2,graded:2,total:7},
+    {name:'Gamma',matched:1,graded:0,total:0}
+  ]);
+});
+
 test('repertory source text keeps query words together and preserves scan references', () => {
   const {scanTextMatches} = require('../public/assets/smart-clinic.js');
   const pages = [

@@ -15,13 +15,13 @@ Install Playwright in a disposable checkout with `npm install --no-save --packag
 
 ## Private Kent repertorisation
 
-The reconciled Kent index is loaded by **Repertorisation** and the consultation document from the signed-in doctor’s private PHC Safety Test account. Open **Private Kent index** to see whether the account copy is available. A new device downloads it automatically, and refreshes reuse the browser cache when the account version matches. Rubric searches and transcript excerpts stay on the device. The file picker is available as a local fallback for accounts without a provisioned index.
+The reconciled Kent index loads from the signed-in doctor’s private PHC Safety Test account when needed. A new device downloads it automatically, and refreshes reuse the browser cache when the account version matches. Rubric searches and transcript excerpts stay on the device. Use **Find rubric in repertory**, choose Kent, then choose a chapter to check that the expected rubric paths are available.
 
 The test index is stored in `phc_kent_account_indexes` and `phc_kent_index_parts`. Provisioning uses a verified doctor owner and 768 KiB compressed parts, then publishes the manifest after verifying the ordered byte count and SHA-256 digest. The application only reads these tables through the authenticated Smart Clinic API. The digital edition and private index are excluded from Git and public assets.
 
-With a synthetic patient, record a short Hindi, English or Hinglish clip after ticking the applicable consent boxes. After transcription, choose an excerpt, review its wording, and add the matching historical rubric. Check the displayed PDF page, source typography and grade. The chart is for historical reference and shows a dash for an unverified grade. A chart stays in the consultation form until it is closed.
+With a synthetic patient, tick the combined consent and record or upload a short clip. Open **Preview** and confirm the transcript appears. Open **English transcription** to test the translation popup in a supported browser. Select individual symptoms, find matches and add the intended rubrics. Open **Result** and check that medicine rows are sorted by rubric coverage, then verified grade total. A dash indicates there is no verified grade to sum. Add a further rubric through **Find rubric in repertory** and check that the same result updates.
 
-To run the browser smoke test against the full index, set `PHC_TEST_KENT_FILE` to the private file path. The test uses fake microphone input and synthetic transcription responses. It verifies the import, transcript-to-rubric flow, source colours, an ungraded entry, restoration after refresh and the mobile-width layout.
+To run the browser smoke test against the full index, set `PHC_TEST_KENT_FILE` to the private file path. The default test uses a synthetic private index with a nested rubric. It verifies automatic index loading, cache reuse, the transcript-to-rubric flow and the mobile-width layout using fake microphone input and synthetic transcription responses.
 
 ## Acceptance checks
 

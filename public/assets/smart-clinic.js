@@ -600,6 +600,21 @@
     return [...leaders.values()].sort((a, b) => a.localeCompare(b, 'en'));
   }
 
+  function rankedMedicines(rubrics) {
+    const rows = new Map();
+    for (const {rows: editionRows} of historicalGradeTotals(rubrics)) {
+      for (const entry of editionRows) {
+        const key = normalize(entry.name).trim();
+        const row = rows.get(key) || {name: entry.name, matched: 0, graded: 0, total: 0};
+        row.matched += entry.matched;
+        row.graded += entry.graded;
+        row.total += entry.total;
+        rows.set(key, row);
+      }
+    }
+    return [...rows.values()].sort((a, b) => b.matched - a.matched || b.total - a.total || a.name.localeCompare(b.name));
+  }
+
   const speechSampleRate = 16000;
   function saarasChunkEnd(samples, offset) {
     const maximum = offset + 25 * speechSampleRate;
@@ -689,7 +704,7 @@
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
       medicineSections, historicalGradeTotals, highestGradeMedicines, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
       translationParts, kentPathQuery, reportedHistoryDraft, mergeReportedHistory, historyWithHeadings,
-      historyWithoutEmptyHeadings, scanTextMatches, scanRubricRecord, indexedBranch};
+      historyWithoutEmptyHeadings, scanTextMatches, scanRubricRecord, indexedBranch, rankedMedicines};
     return;
   }
 
@@ -710,7 +725,6 @@
   };
   let kentAccount, kentWorker, kentReady;
   let kentCount = 0;
-  let kentFromAccount = false;
   let kentMessage = 0;
   const kentPending = new Map();
   const kentDetails = new Map();
@@ -718,7 +732,6 @@
     kentWorker?.terminate();
     kentWorker = kentReady = undefined;
     kentCount = 0;
-    kentFromAccount = false;
     kentDetails.clear();
     for (const {reject} of kentPending.values()) reject(Error('The Kent index was closed.'));
     kentPending.clear();
@@ -750,10 +763,9 @@
     worker.onerror = () => {
       if (worker === kentWorker) closeKent();
     };
-    kentReady = kentRequest('open', {account: kentAccount}).then(({count, accountIndex}) => {
+    kentReady = kentRequest('open', {account: kentAccount}).then(({count}) => {
       if (worker === kentWorker) {
         kentCount = count;
-        kentFromAccount = accountIndex;
       }
     }).catch(error => {
       if (worker === kentWorker) closeKent();
@@ -762,93 +774,13 @@
     return kentReady;
   }
 
-  function kentImport(onChange) {
-    const box = node('details');
-    const picker = node('input');
-    picker.type = 'file';
-    picker.accept = '.gz,application/gzip';
-    const label = node('label', 'Choose reconciled Kent JSONL.GZ');
-    label.append(picker);
-    const status = node('p');
-    status.setAttribute('role', 'status');
-    const showCount = () => {
-      const source = kentFromAccount ? ' available from your PHC account.' : ' available on this browser.';
-      status.textContent = kentCount ? kentCount.toLocaleString('en-IN') + ' Kent rubrics' + source
-        : 'Import the reconciled Kent index to search the complete set.';
-      label.hidden = kentFromAccount;
-    };
-    status.textContent = 'Checking your PHC account for the Kent index…';
-    void openKent().then(() => {
-      if (kentWorker) showCount();
-      else {
-        picker.disabled = true;
-        status.textContent = 'Private Kent import is unavailable in this browser.';
-      }
-    }).catch(error => { status.textContent = error.message; });
-    picker.addEventListener('change', async () => {
-      const file = picker.files[0];
-      if (!file || kentFromAccount) return;
-      picker.disabled = true;
-      status.textContent = 'Checking the Kent index…';
-      try {
-        await openKent().catch(() => {});
-        const {count} = await kentRequest('import', {file});
-        kentCount = count;
-        kentDetails.clear();
-        showCount();
-        onChange();
-      } catch (error) {
-        status.textContent = error.message;
-      } finally {
-        picker.disabled = false;
-        picker.value = '';
-      }
-    });
-    box.append(node('summary', 'Private Kent index'), status,
-      node('p', 'An index saved to your PHC account loads on each supported browser after sign-in.'), label);
-    return box;
-  }
-
   const sourceNames = {
     Kent: 'J. T. Kent', Boericke: 'O. E. Boericke', 'Bönninghausen': 'Bönninghausen',
     Boger: 'C. M. Boger', Gentry: 'W. D. Gentry', Knerr: 'C. B. Knerr'
   };
   const allRepertories = Object.keys(sourceNames);
   const orderedRepertories = (preferred = []) => [...new Set([...preferred.filter(Boolean), ...allRepertories])];
-  const fullKentChapters = new Set(['Mind', 'Cough', 'Extremities', 'Abdomen', 'Rectum', 'Stool']);
-  function kentIndexHint(chapter, sources) {
-    return sources?.includes('Kent') === false
-      ? 'Select Kent in Repertory sources on the Overview to search ' + chapter + '.'
-      : 'Import the full Private Kent index on this browser to search ' + chapter + '.';
-  }
   let repertorySources = ['Kent', 'Boericke'];
-  function sourcePreferences() {
-    const box = node('section');
-    box.className = 'phc-case-sources';
-    box.append(node('h3', 'Repertory sources'), node('p', 'The primary and secondary sources appear first when searching all six.'));
-    const choices = ['Primary repertory', 'Secondary repertory'].map((text, index) => {
-      const label = node('label', text);
-      const select = node('select');
-      if (index) select.add(new Option('None', ''));
-      for (const [key, name] of Object.entries(sourceNames)) select.add(new Option(name, key));
-      select.value = repertorySources[index];
-      select.addEventListener('change', () => {
-        const updated = [...repertorySources];
-        updated[index] = select.value;
-        if (updated[0] === updated[1]) {
-          if (index === 0) updated[1] = '';
-          else updated[0] = allRepertories.find(source => source !== select.value);
-        }
-        repertorySources = updated;
-        for (const [i, control] of choices.entries()) control.value = updated[i];
-        try { localStorage.setItem('phc-repertory-sources:' + kentAccount, JSON.stringify(updated)); } catch {}
-      });
-      label.append(select);
-      box.append(label);
-      return select;
-    });
-    return box;
-  }
 
   const kentRubric = rubric => ({
     ...rubric, source: 'Kent', edition: 'Private Kent reference',
@@ -915,140 +847,6 @@
       }));
     }
     return {...entry, ...await kentDetails.get(entry.id)};
-  }
-
-  function historicalComparison(rubrics) {
-    const box = node('details');
-    box.className = 'phc-rubric-comparison';
-    box.append(node('summary', 'Compare historical grades'));
-    const medicines = new Map();
-    const entries = Array.from(rubrics, rubric => {
-      const grades = sourceMedicineGrades(rubric);
-      for (const [key, {name}] of grades) {
-        if (!medicines.has(key)) medicines.set(key, name);
-      }
-      return {rubric, grades};
-    });
-    if (!medicines.size) {
-      box.append(node('p', 'No historical medicine entries for the confirmed rubrics.'));
-      return box;
-    }
-    const choices = Array.from(medicines).sort((a, b) => a[1].localeCompare(b[1]));
-    const controls = node('div');
-    controls.className = 'form-grid';
-    const selectors = ['First medicine', 'Second medicine'].map(text => {
-      const label = node('label', text);
-      const select = node('select');
-      select.setAttribute('aria-label', text);
-      select.add(new Option('Choose a medicine', ''));
-      for (const [key, name] of choices) select.add(new Option(name, key));
-      label.append(select);
-      controls.append(label);
-      return select;
-    });
-    const out = node('div');
-    function render() {
-      out.replaceChildren();
-      const chosen = [...new Set(selectors.map(select => select.value).filter(Boolean))];
-      if (!chosen.length) return;
-      const table = node('table');
-      table.className = 'kent-study-table';
-      table.setAttribute('aria-label', 'Historical grade comparison');
-      const heading = table.createTHead().insertRow();
-      for (const label of ['Confirmed rubric and source', ...chosen.map(key => medicines.get(key))]) {
-        heading.append(node('th', label));
-      }
-      const body = table.createTBody();
-      for (const {rubric, grades} of entries) {
-        const row = body.insertRow();
-        row.insertCell().textContent = rubric.label + ' · ' + rubric.edition + ' · ' + rubric.pageLabel;
-        for (const key of chosen) {
-          const source = grades.get(key)?.grades;
-          const grade = source?.values().next().value;
-          row.insertCell().textContent = !source ? 'Not listed'
-            : source.size === 1 && [1, 2, 3].includes(grade) ? String(grade) : 'Unverified';
-        }
-      }
-      out.append(table);
-    }
-    for (const select of selectors) select.addEventListener('change', render);
-    box.append(controls, out);
-    return box;
-  }
-
-  function crossSourceMedicineChart(editions) {
-    const box = node('details');
-    box.open = true;
-    box.append(node('summary', 'Compare medicines across repertories'),
-      node('p', 'Each column shows the matched rubrics and grade total for that edition.'));
-    const table = node('table');
-    table.className = 'kent-study-table';
-    table.setAttribute('aria-label', 'Historical medicines by repertory');
-    const heading = table.createTHead().insertRow();
-    heading.append(node('th', 'Historical medicine'));
-    const medicines = new Map();
-    for (const [i, edition] of editions.entries()) {
-      heading.append(node('th', edition.edition));
-      for (const row of edition.rows) {
-        const key = normalize(row.name).trim();
-        if (!medicines.has(key)) medicines.set(key, {name: row.name, columns: new Map()});
-        medicines.get(key).columns.set(i, row);
-      }
-    }
-    const body = table.createTBody();
-    for (const {name, columns} of [...medicines.values()].sort((a, b) => a.name.localeCompare(b.name))) {
-      const row = body.insertRow();
-      row.append(node('th', name));
-      for (const [i, edition] of editions.entries()) {
-        const match = columns.get(i);
-        row.insertCell().textContent = match
-          ? match.matched + ' / ' + edition.selected + ' · ' + (match.graded ? 'grade total ' + match.total : 'grade unverified')
-          : '—';
-      }
-    }
-    if (medicines.size) box.append(table);
-    else box.append(node('p', 'The selected rubrics have no transcribed medicine entries.'));
-    return box;
-  }
-
-  function sourceExcerpt(lines, expanded = false) {
-    const box = node('details');
-    box.open = expanded;
-    box.append(node('summary', 'Show PDF source excerpt'));
-    for (const line of lines) {
-      const passage = node('p');
-      passage.className = 'kent-source-excerpt';
-      passage.append(node('small', 'PDF page ' + line.pdfPage), node('br'));
-      for (const span of line.spans) {
-        const run = node(span.bold ? 'strong' : 'span');
-        const color = span.displayColor || span.color;
-        if (/^#[a-f0-9]{6}$/i.test(color)) run.style.color = color;
-        run.append(span.italic ? node('em', span.text) : document.createTextNode(span.text));
-        passage.append(run);
-      }
-      box.append(passage);
-    }
-    return box;
-  }
-
-  function historicalMedicineReference(medicines, pageUrl) {
-    if (!medicines?.length) return node('p', 'Medicine entries have not been verified for this rubric.');
-    const details = node('details');
-    details.append(node('summary', 'Historical medicine entries'));
-    const list = node('ul');
-    for (const {name, abbreviation, grade, type} of medicines) {
-      list.append(node('li', name + (abbreviation ? ' (' + abbreviation + ')' : '') + ' · ' +
-        (grade == null ? 'Grade unverified' : 'Grade ' + grade + ' (' + type + ')')));
-    }
-    details.append(list);
-    if (pageUrl) {
-      const link = node('a', 'View source scan');
-      link.href = pageUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      details.append(link);
-    }
-    return details;
   }
 
   function microphoneSetup() {
@@ -1459,8 +1257,8 @@
     }
     if (saved.session_details?.rubrics?.length) {
       const list = node('ul');
-      for (const {label, source, pageLabel} of saved.session_details.rubrics) {
-        list.append(node('li', [label, source, pageLabel].join(' · ')));
+      for (const {label} of saved.session_details.rubrics) {
+        list.append(node('li', label));
       }
       box.append(node('h4', previous ? 'Previous confirmed rubrics' : 'Saved confirmed rubrics'), list);
     }
@@ -1506,6 +1304,278 @@
     return box;
   }
 
+  function consultationAnalysis({transcript, history, notesMode, audioBusy, api, sources, prior, onSelection}) {
+    const preview = transcript.querySelector('textarea');
+    const box = node('section');
+    box.className = 'phc-consultation-analysis';
+    box.hidden = true;
+    const title = node('h3', 'Preview');
+    title.tabIndex = -1;
+    const notes = node('pre');
+    notes.setAttribute('aria-label', 'Notes preview');
+    const status = node('p');
+    status.setAttribute('role', 'status');
+    const symptoms = node('section');
+    const symptomTitle = node('h3', 'Select symptoms');
+    symptomTitle.tabIndex = -1;
+    const symptomList = node('ul');
+    symptomList.className = 'phc-symptom-list';
+    const more = action('Show more symptoms', () => appendSymptoms());
+    const matches = node('section');
+    const matchTitle = node('h3', 'Matching rubrics');
+    matchTitle.tabIndex = -1;
+    const matchList = node('div');
+    const matchStatus = node('p');
+    matchStatus.setAttribute('role', 'status');
+    const selection = new Map(prior.map(entry => [rubricKey(entry), entry]));
+    const selected = rubricSelection(selection, {onChange: () => {
+      for (const item of matchList.querySelectorAll('[data-rubric-key]')) {
+        const added = selection.has(item.dataset.rubricKey);
+        item.disabled = added;
+        item.textContent = added ? 'Added' : 'Add';
+      }
+      finder.sync();
+      onSelection(selection.values());
+    }});
+    const finder = rubricFinder(library, selection, selected.add, sources);
+    const original = () => notesMode() ? historyWithoutEmptyHeadings(history.value) : preview.value.trim();
+    let entries, translated, found = [], symptomOffset = 0, matchVersion = 0;
+    const english = node('dialog');
+    english.className = 'phc-english-preview';
+    english.setAttribute('aria-label', 'English transcription');
+    const englishText = node('textarea');
+    englishText.readOnly = true;
+    englishText.lang = 'en';
+    englishText.setAttribute('aria-label', 'English transcript');
+    const englishStatus = node('p');
+    englishStatus.setAttribute('role', 'status');
+    let translationTask;
+    english.append(node('h3', 'English transcription'), action('Close English transcription', () => english.close()),
+      englishStatus, englishText);
+    english.addEventListener('close', () => { translationTask?.abort(); });
+    async function library() {
+      entries ||= api(endpoint + '?section=library').then(studyEntries).catch(error => {
+        entries = undefined;
+        throw error;
+      });
+      return entries;
+    }
+    async function translate() {
+      const text = original();
+      if (!text || audioBusy()) {
+        status.textContent = 'Finish transcribing or enter notes to preview the text.';
+        return;
+      }
+      english.showModal();
+      if (translated?.text === text) {
+        englishText.value = translated.output;
+        englishStatus.textContent = translated.status;
+        return;
+      }
+      englishText.value = '';
+      const parts = translationParts(text);
+      const isHindi = parts.map(part => /\p{Script=Devanagari}/u.test(part));
+      if (!isHindi.includes(true)) {
+        englishText.value = text;
+        englishStatus.textContent = 'Review the original words. For Hindi translated to English, use Devanagari transcript text.';
+        return;
+      }
+      if (!window.Translator?.create) {
+        englishStatus.textContent = 'Hindi-to-English translation is unavailable in this browser. The original transcript remains available in Preview.';
+        return;
+      }
+      translationTask?.abort();
+      const task = new AbortController();
+      translationTask = task;
+      const {signal} = task;
+      let translator;
+      try {
+        const options = {sourceLanguage:'hi', targetLanguage:'en'};
+        englishStatus.textContent = 'Preparing Hindi-to-English translation…';
+        if (await window.Translator.availability(options) === 'unavailable') {
+          if (!signal.aborted) englishStatus.textContent = 'The Hindi-to-English language pack is unavailable in this browser.';
+          return;
+        }
+        if (signal.aborted) return;
+        translator = await window.Translator.create({...options, signal, monitor(monitor) {
+          monitor.addEventListener('downloadprogress', event => {
+            if (!signal.aborted) englishStatus.textContent = 'Downloading language pack · ' + Math.round(event.loaded * 100) + '%';
+          });
+        }});
+        const output = [];
+        const excerpts = new Map();
+        for (const [i, part] of parts.entries()) {
+          if (signal.aborted) return;
+          englishStatus.textContent = 'Translating part ' + (i + 1) + ' of ' + parts.length + '…';
+          const value = isHindi[i] ? (await translator.translate(part, {signal})).trim() : part;
+          output.push(value || part);
+          const originals = transcriptExcerpts(part);
+          if (isHindi[i] && value && originals.length === 1) excerpts.set(originals[0], value);
+        }
+        if (signal.aborted || text !== original()) return;
+        translated = {text, excerpts, output:output.join('\n'), status:'English draft ready. Check the wording against the original.'};
+        englishText.value = translated.output;
+        englishStatus.textContent = translated.status;
+      } catch {
+        if (!signal.aborted) englishStatus.textContent = 'Could not complete translation. Close this window and try again.';
+      } finally {
+        translator?.destroy?.();
+        if (translationTask === task) translationTask = undefined;
+      }
+    }
+    const englishButton = action('English transcription', () => void translate());
+    const choose = action('Select symptoms', () => {
+      const text = original();
+      if (!text || audioBusy()) {
+        status.textContent = 'Finish transcribing or enter notes before selecting symptoms.';
+        return;
+      }
+      status.textContent = '';
+      let speaker = '';
+      const patientText = text.split(/\r?\n/u).map(line => {
+        const turn = line.match(/^\s*(patient|pt\.?|मरीज|मरीज़|रोगी|doctor|dr\.?|clinician|डॉक्टर)\s*[:：]\s*(.*)$/iu);
+        if (turn) speaker = /^(?:doctor|dr\.?|clinician|डॉक्टर)$/iu.test(turn[1]) ? 'clinician' : 'patient';
+        return speaker === 'clinician' ? '' : turn?.[2] ?? line;
+      }).join('\n');
+      found = transcriptExcerpts(patientText).flatMap(excerpt => {
+        if (excerpt.endsWith('?') || emotionQuestion.test(excerpt) || unresolvedNegation(normalizePhrase(excerpt)) ||
+            uncertain.test(excerpt)) return [];
+        const context = rubricSearchContext(excerpt);
+        const english = translated?.text === text && translated.excerpts.get(excerpt);
+        if (context.terms || !english) return [{excerpt, ...context}];
+        const terms = transcriptExcerpts(english).map(rubricSearchContext).filter(item => item.chapter);
+        return terms.length ? terms.map(item => ({excerpt, ...item})) : [{excerpt, ...context}];
+      });
+      symptomOffset = 0;
+      symptomList.replaceChildren();
+      appendSymptoms();
+      symptoms.hidden = false;
+      symptomTitle.focus();
+    });
+    function appendSymptoms() {
+      for (const candidate of found.slice(symptomOffset, symptomOffset + 40)) {
+        const item = node('li');
+        const label = node('label');
+        label.className = 'checkbox';
+        const check = node('input');
+        check.type = 'checkbox';
+        check.addEventListener('change', () => {
+          candidate.checked = check.checked;
+          matchVersion++;
+          matches.hidden = true;
+          find.disabled = !found.some(entry => entry.checked);
+        });
+        label.append(check, node('span', candidate.excerpt));
+        if (candidate.terms && normalizePhrase(candidate.excerpt) !== candidate.terms) {
+          const wording = node('small', candidate.terms);
+          wording.className = 'phc-symptom-terms';
+          label.append(wording);
+        }
+        item.append(label);
+        symptomList.append(item);
+      }
+      symptomOffset += 40;
+      more.hidden = symptomOffset >= found.length;
+      find.disabled = !found.some(entry => entry.checked);
+      if (!found.length) symptomList.append(node('li', 'No symptom excerpts found. Review the wording in Preview.'));
+    }
+    const find = action('Find matching rubrics', async () => {
+      if (audioBusy()) return;
+      const version = ++matchVersion;
+      const checked = found.filter(entry => entry.checked);
+      if (!checked.length) return;
+      matchList.replaceChildren();
+      matchStatus.textContent = 'Finding matching rubrics…';
+      matches.hidden = false;
+      selected.box.hidden = false;
+      finder.box.hidden = false;
+      matchTitle.focus();
+      try {
+        const entries = await library();
+        for (let i = 0; i < checked.length; i += 20) {
+          if (version !== matchVersion || !box.isConnected) return;
+          const group = checked.slice(i, i + 20);
+          const batch = await historicalMatches(entries, group.map(({terms, chapter, broaderTerms}) => ({
+            query:terms, chapter, broaderTerms
+          })), 5, sources, true);
+          if (version !== matchVersion || !box.isConnected) return;
+          for (const [index, candidate] of group.entries()) {
+            const result = node('section');
+            result.append(node('h4', candidate.excerpt));
+            const list = node('ul');
+            list.className = 'phc-rubric-list';
+            const paths = new Set();
+            for (const entry of batch[index].matches) {
+              if (paths.has(entry.label)) continue;
+              paths.add(entry.label);
+              const key = rubricKey(entry);
+              const add = action(selection.has(key) ? 'Added' : 'Add', async () => {
+                add.disabled = true;
+                await selected.add(entry, () => version === matchVersion);
+                add.disabled = selection.has(key);
+              });
+              add.disabled = selection.has(key);
+              add.dataset.rubricKey = key;
+              add.setAttribute('aria-label', 'Add ' + entry.label);
+              const item = node('li');
+              item.append(node('span', entry.label), add);
+              list.append(item);
+            }
+            if (!paths.size) list.append(node('li', 'No matching rubric. Use Find rubric in repertory to search manually.'));
+            if (batch[index].broader) result.append(node('p', 'Review these broader matches against the symptom.'));
+            result.append(list);
+            matchList.append(result);
+          }
+        }
+        matchStatus.textContent = '';
+      } catch {
+        if (version === matchVersion) matchStatus.textContent = 'Could not load matching rubrics. Try again.';
+      }
+    });
+    symptoms.hidden = matches.hidden = true;
+    selected.box.hidden = finder.box.hidden = !selection.size;
+    symptoms.append(symptomTitle, symptomList, more, find);
+    matches.append(matchTitle, matchStatus, matchList);
+    const actions = node('div');
+    actions.className = 'actions';
+    actions.append(englishButton, choose);
+    box.append(title, transcript, notes, actions, status, symptoms, matches, selected.box, finder.box, english);
+    function invalidate() {
+      matchVersion++;
+      translationTask?.abort();
+      status.textContent = '';
+      symptoms.hidden = matches.hidden = true;
+      updatePreview();
+    }
+    function updatePreview() {
+      const text = original();
+      transcript.hidden = notesMode();
+      notes.hidden = !notesMode();
+      if (notesMode()) notes.textContent = text || 'Enter notes to preview the case.';
+      englishButton.disabled = choose.disabled = !text;
+    }
+    preview.addEventListener('input', invalidate);
+    history.addEventListener('input', () => { if (notesMode()) invalidate(); });
+    function open() {
+      box.hidden = false;
+      updatePreview();
+      title.focus();
+      if (prior.length) void restoreRubrics(selection, library).then(() => {
+        if (box.isConnected) {
+          selected.render();
+          onSelection(selection.values());
+        }
+      }).catch(() => {
+        if (box.isConnected) status.textContent = 'Saved rubrics are available. Some grades could not be loaded.';
+      });
+    }
+    return {box, open, invalidate, selection, close: () => {
+      matchVersion++;
+      translationTask?.abort();
+      if (english.open) english.close();
+    }};
+  }
+
   async function consultation(visit, ui, mode) {
     const sources = orderedRepertories(repertorySources);
     const request = ++consultationRequest;
@@ -1531,12 +1601,12 @@
       const preview = transcript.querySelector('textarea');
       preview.removeAttribute('name');
       preview.maxLength = 75000;
-      function applyReportedHistory(manual = false) {
+      function applyReportedHistory() {
         const sections = reportedHistoryDraft(preview.value);
         if (!sections.length) return false;
         if (history.value !== lastHistoryDraft && seenHistory.size) keepHistoryEdits = true;
-        if (!seenHistory.size || keepHistoryEdits || manual) historyBase = historyWithHeadings(history.value);
-        const additions = keepHistoryEdits && !manual ? sections.map(({heading,values}) => ({
+        if (!seenHistory.size || keepHistoryEdits) historyBase = historyWithHeadings(history.value);
+        const additions = keepHistoryEdits ? sections.map(({heading,values}) => ({
           heading, values: values.filter(value => !seenHistory.has(JSON.stringify([heading,value])))
         })).filter(section => section.values.length) : sections;
         const result = mergeReportedHistory(historyBase, additions, history.maxLength);
@@ -1547,362 +1617,7 @@
           : 'History draft updated from the transcript. Check the speaker and wording before saving.';
         return true;
       }
-      preview.addEventListener('phc:transcript-update', () => applyReportedHistory());
-      const englishTranscript = ui.field('englishTranscript', 'Full English translation', 'textarea', '');
-      const englishPreview = englishTranscript.querySelector('textarea');
-      englishPreview.removeAttribute('name');
-      englishPreview.readOnly = true;
-      englishPreview.lang = 'en';
-      const translationStatus = node('p');
-      translationStatus.setAttribute('role', 'status');
-      const translation = node('details');
-      let translationTask, translatedText = '';
-      const translatedExcerpts = new Map();
-      function resetTranslation() {
-        translationTask?.abort();
-        translationTask = undefined;
-        translatedText = '';
-        translatedExcerpts.clear();
-        englishPreview.value = '';
-        translationStatus.textContent = '';
-      }
-      async function translateTranscript(interactive = false) {
-        const text = reviewText();
-        if (!text || text === translatedText || translationTask) return;
-        translation.open = true;
-        const parts = translationParts(text);
-        const hindi = parts.map(part => /\p{Script=Devanagari}/u.test(part));
-        if (!hindi.includes(true)) {
-          englishPreview.value = text;
-          translationStatus.textContent = 'For Hindi written in Roman letters, use the Saaras English translation setting or record in Hindi (देवनागरी).';
-          return;
-        }
-        if (!window.Translator?.create) {
-          translationStatus.textContent = 'On-device Hindi translation is unavailable on this browser. Saaras test settings offer English translation for synthetic audio.';
-          return;
-        }
-        const options = {sourceLanguage: 'hi', targetLanguage: 'en'};
-        const task = new AbortController();
-        translationTask = task;
-        const {signal} = task;
-        let translator;
-        try {
-          translationStatus.textContent = 'Checking the Hindi-to-English language pack…';
-          const availability = await window.Translator.availability(options);
-          if (signal.aborted) return;
-          if (availability === 'unavailable') {
-            translationStatus.textContent = 'This browser does not support the Hindi-to-English language pack.';
-            return;
-          }
-          if (availability !== 'available' && !interactive) {
-            translationStatus.textContent = 'Select Translate full transcript to English once to prepare the language pack.';
-            return;
-          }
-          translator = await window.Translator.create({...options, signal, monitor(monitor) {
-            monitor.addEventListener('downloadprogress', event => {
-              if (!signal.aborted) translationStatus.textContent = 'Downloading the language pack: ' + Math.round(event.loaded * 100) + '%.';
-            });
-          }});
-          const output = [];
-          for (const [i, source] of parts.entries()) {
-            if (signal.aborted) return;
-            if (hindi[i]) {
-              translationStatus.textContent = 'Translating part ' + (i + 1) + ' of ' + parts.length + '…';
-            }
-            output.push(hindi[i] ? (await translator.translate(source, {signal})).trim() : source);
-          }
-          if (signal.aborted || text !== reviewText()) return;
-          for (const [i, source] of parts.entries()) {
-            const excerpts = transcriptExcerpts(source);
-            if (hindi[i] && output[i] && excerpts.length === 1) translatedExcerpts.set(excerpts[0], output[i]);
-          }
-          englishPreview.value = output.map((part, i) => part || '[Translation missing] ' + parts[i]).join('\n');
-          translatedText = text;
-          translationStatus.textContent = 'English draft ready. Check it against the original wording.';
-          refreshLiveChart();
-        } catch {
-          if (!signal.aborted) translationStatus.textContent = 'Could not complete on-device translation. The original text is available. Try again.';
-        } finally {
-          translator?.destroy();
-          if (translationTask === task) translationTask = undefined;
-        }
-      }
-      translation.append(node('summary', 'English translation'), action('Translate full transcript to English', () => void translateTranscript(true)),
-        englishTranscript, translationStatus);
-      const liveChart = node('div');
-      liveChart.setAttribute('aria-label', 'Live historical study chart');
-      const liveStatus = node('p');
-      liveStatus.setAttribute('role', 'status');
-      const selection = new Map();
-      const skippedDrafts = new Set();
-      let draftChecks = [];
-      let draftVersion = 0;
-      let confirmingDrafts = false;
-      const confirmDrafts = action('Confirm checked rubrics', async () => {
-        const version = draftVersion;
-        const entries = draftChecks.filter(({check, rubric}) => check.checked && !selection.has(rubric.id))
-          .map(({rubric}) => rubric);
-        if (confirmingDrafts || version !== chartVersion || !entries.length) return;
-        confirmingDrafts = true;
-        syncDraftControls();
-        try {
-          const panel = await showStudy();
-          await panel?.addBatch(entries, () => version === chartVersion && preview.isConnected);
-        } catch (error) {
-          studyStatus.textContent = error.message;
-        } finally {
-          confirmingDrafts = false;
-          syncDraftControls();
-        }
-      });
-      function syncDraftControls() {
-        confirmDrafts.hidden = !draftChecks.length;
-        confirmDrafts.disabled = confirmingDrafts || chartVersion !== draftVersion ||
-          !draftChecks.some(({check, rubric}) => check.checked && !selection.has(rubric.id));
-        for (const {check, rubric} of draftChecks) check.disabled = confirmingDrafts || selection.has(rubric.id);
-      }
-      confirmDrafts.hidden = true;
-      const moreSymptoms = action('Show earlier excerpts', () => {
-        excerptLimit += 30;
-        refreshLiveChart();
-      });
-      moreSymptoms.hidden = true;
-      let excerptLimit = 30;
-      let liveIndex;
-      let chartVersion = 0;
-      let liveTimer;
-      let includeHistory = mode === 'manual';
-      const reviewText = () => [preview.value.trim(), includeHistory ? historyWithoutEmptyHeadings(history.value) : '']
-        .filter(Boolean).join('\n');
-      let studyPanel, studyLoading;
-      const study = node('div');
-      const studyStatus = node('p');
-      studyStatus.setAttribute('role', 'status');
-      async function library() {
-        liveIndex ||= ui.api(endpoint + '?section=library').catch(error => {
-          liveIndex = undefined;
-          throw error;
-        });
-        return liveIndex;
-      }
-      async function showStudy() {
-        if (studyPanel) {
-          studyPanel.refreshTranscript();
-          return studyPanel;
-        }
-        studyLoading ||= (async () => {
-          const data = await library();
-          if (!preview.isConnected) return;
-          studyPanel = await repertorisation(study, ui.api, reviewText, {data, selection, sources, onSelection: () => {
-            prescription.updateChoices(selection.values());
-            for (const control of liveChart.querySelectorAll('button[data-rubric]')) {
-              const chosen = selection.has(control.dataset.rubric);
-              control.disabled = chosen;
-              control.textContent = chosen ? 'Rubric selected' : 'Use rubric';
-            }
-            syncDraftControls();
-          }});
-          return studyPanel;
-        })().finally(() => { studyLoading = undefined; });
-        return studyLoading;
-      }
-      async function updateLiveChart() {
-        const version = ++chartVersion;
-        const text = reviewText();
-        liveChart.replaceChildren();
-        draftChecks = [];
-        syncDraftControls();
-        liveStatus.textContent = '';
-        moreSymptoms.hidden = true;
-        if (!text) return;
-        const allExcerpts = transcriptExcerpts(text);
-        const excerpts = allExcerpts.slice(-excerptLimit).flatMap(excerpt => {
-          const original = rubricSearchContext(excerpt);
-          const english = translatedExcerpts.get(excerpt);
-          if (original.terms || !english || uncertain.test(excerpt) || emotionQuestion.test(excerpt.trim()) ||
-              unresolvedNegation(normalizePhrase(excerpt))) {
-            return {excerpt, ...original};
-          }
-          const translated = transcriptExcerpts(english).map(rubricSearchContext).filter(context => context.chapter);
-          return translated.length ? translated.map(context => ({excerpt, ...context, relatedOnly: true})) : {excerpt, ...original};
-        });
-        liveStatus.textContent = 'Finding historical rubric matches…';
-        try {
-          const entries = studyEntries(await library());
-          const matches = [];
-          for (let offset = 0; offset < excerpts.length; offset += 30) {
-            if (version !== chartVersion || !preview.isConnected) return;
-            const batch = excerpts.slice(offset, offset + 30).map(({terms, chapter, broaderTerms}) => ({
-              query: terms, chapter, broaderTerms
-            }));
-            matches.push(...await historicalMatches(entries, batch, 12, sources, true));
-          }
-          if (version !== chartVersion || !preview.isConnected) return;
-          const table = node('table');
-          table.className = 'kent-study-table';
-          const header = table.createTHead().insertRow();
-          for (const heading of ['Spoken excerpt', 'English symptom terms', 'Historical rubric candidates']) {
-            header.append(node('th', heading));
-          }
-          const body = table.createTBody();
-          for (const [i, {excerpt, terms, chapter, relatedOnly}] of excerpts.entries()) {
-            const row = body.insertRow();
-            row.insertCell().textContent = excerpt;
-            const symptom = row.insertCell();
-            symptom.append(node('span', terms === 'diarrh' ? 'diarrhoea' : terms || 'English terms need review'));
-            if (chapter) symptom.append(node('br'), node('small', chapter));
-            const candidates = node('ul');
-            const {matches: rubrics, total, broader, fullKent, draftRubric} = matches[i];
-            if (broader) candidates.append(node('li', 'Broader source rubrics. Check the missing qualifier.'));
-            if (relatedOnly && rubrics.length) candidates.append(node('li', 'Related historical wording. Check the original symptom before using a rubric.'));
-            for (const rubric of rubrics) {
-              const item = node('li');
-              item.append(action(rubric.label + ' · ' + rubric.source + ' · ' + rubric.pageLabel, async () => {
-                try {
-                  const panel = await showStudy();
-                  await panel?.review(excerpt, terms, rubric.id);
-                } catch (error) {
-                  studyStatus.textContent = error.message;
-                }
-              }));
-              const confirm = action('Use rubric', async () => {
-                if (version !== chartVersion || selection.has(rubric.id)) return;
-                confirm.disabled = true;
-                try {
-                  const panel = await showStudy();
-                  const added = await panel?.add(rubric, () => version === chartVersion && preview.isConnected);
-                  if (added) confirm.textContent = 'Rubric selected';
-                  else confirm.disabled = false;
-                } catch (error) {
-                  studyStatus.textContent = error.message;
-                  confirm.disabled = false;
-                }
-              });
-              if (selection.has(rubric.id)) {
-                confirm.disabled = true;
-                confirm.textContent = 'Rubric selected';
-              }
-              if (!relatedOnly && rubric.id === draftRubric?.id) {
-                const key = excerpt + '\n' + rubric.id;
-                const draft = node('label');
-                draft.className = 'checkbox';
-                const check = node('input');
-                check.type = 'checkbox';
-                check.checked = !skippedDrafts.has(key);
-                check.setAttribute('aria-label', 'Draft match: ' + rubric.label);
-                check.addEventListener('change', () => {
-                  if (check.checked) skippedDrafts.delete(key);
-                  else skippedDrafts.add(key);
-                  syncDraftControls();
-                });
-                draft.append(check, node('span', 'Exact source match · draft'));
-                item.prepend(draft);
-                draftChecks.push({check, rubric});
-              }
-              confirm.dataset.rubric = rubric.id;
-              confirm.setAttribute('aria-label', 'Use rubric: ' + rubric.label + ' (' + rubric.source + ')');
-              item.append(confirm);
-              candidates.append(item);
-            }
-            if (!rubrics.length) {
-              const note = !terms ? needsColdClarification(excerpt)
-                ? 'Clarify whether this means nasal cold symptoms or feeling cold.'
-                : 'Review the wording or use the chapter browser to find a rubric.'
-                : !fullKent && fullKentChapters.has(chapter)
-                  ? kentIndexHint(chapter, sources)
-                  : 'No matching source rubric. Review the excerpt or revise the search terms.';
-              candidates.append(node('li', note));
-            }
-            if (total > rubrics.length) candidates.append(node('li', 'Showing ' + rubrics.length + ' of ' + total + ' matches.'));
-            if (terms) {
-              const original = node('li');
-              original.append(action('Search source scans', async () => {
-                try {
-                  const panel = await showStudy();
-                  panel?.searchSources(terms);
-                } catch (error) {
-                  studyStatus.textContent = error.message;
-                }
-              }));
-              candidates.append(original);
-            }
-            row.insertCell().append(candidates);
-          }
-          liveChart.append(table);
-          draftVersion = version;
-          syncDraftControls();
-          const matched = matches.filter(result => result.total > 0).length;
-          const reviewedCount = Math.min(allExcerpts.length, excerptLimit);
-          liveStatus.textContent = 'Reviewed ' + reviewedCount + ' of ' + allExcerpts.length +
-            ' excerpts. ' + matched + ' symptom searches with historical matches.';
-          moreSymptoms.hidden = reviewedCount >= allExcerpts.length;
-        } catch (error) {
-          if (version === chartVersion) liveStatus.textContent = error.message;
-        }
-      }
-      function refreshLiveChart() {
-        chartVersion++;
-        syncDraftControls();
-        clearTimeout(liveTimer);
-        liveTimer = setTimeout(updateLiveChart, 180);
-        studyPanel?.refreshTranscript();
-      }
-      preview.addEventListener('input', () => {
-        resetTranslation();
-        refreshLiveChart();
-      });
-      history.addEventListener('input', () => {
-        if (includeHistory) {
-          resetTranslation();
-          refreshLiveChart();
-        }
-      });
-      preview.addEventListener('phc:transcript-ready', () => {
-        if (/\p{Script=Devanagari}/u.test(reviewText())) void translateTranscript();
-        if (reviewText()) void showStudy().catch(error => { studyStatus.textContent = error.message; });
-      });
-      const importKent = kentImport(() => {
-        for (const [id, rubric] of selection) {
-          if (rubric.source === 'Kent') selection.delete(id);
-        }
-        studyPanel?.refreshIndex();
-        refreshLiveChart();
-      });
-      const openStudy = action('Review symptoms and find rubrics', async () => {
-        openStudy.disabled = true;
-        try {
-          await showStudy();
-          studyStatus.textContent = '';
-        } catch (error) {
-          studyStatus.textContent = error.message;
-        } finally {
-          openStudy.disabled = false;
-        }
-      });
-      const searchRubrics = action('Search repertory', async () => {
-        try {
-          const panel = await showStudy();
-          panel?.focusSearch();
-        } catch (error) {
-          studyStatus.textContent = error.message;
-        }
-      });
-      const useTranscript = action('Create draft from transcript', () => {
-        if (!applyReportedHistory(true)) return ui.message('No patient-reported details were identified in the transcript. Check speaker labels or enter the details directly.', true, 'editorMessage');
-        ui.message('', false, 'editorMessage');
-        history.focus();
-      });
-      const notesToRubrics = action('Analyze case notes and transcript', () => {
-        if (!historyWithoutEmptyHeadings(history.value) && !preview.value.trim()) {
-          ui.message('Enter case notes or add a transcript first.', true, 'editorMessage');
-          return;
-        }
-        includeHistory = true;
-        refreshLiveChart();
-        if (/\p{Script=Devanagari}/u.test(reviewText())) void translateTranscript(true);
-        reviewTitle.focus();
-        void showStudy().catch(error => { studyStatus.textContent = error.message; });
-      });
+      preview.addEventListener('phc:transcript-update', applyReportedHistory);
       const record = node('details');
       const recordBody = node('div');
       function renderRecord() {
@@ -1918,12 +1633,12 @@
         }
         const rubricList = node('ul');
         for (const rubric of selection.values()) {
-          rubricList.append(node('li', rubric.label + ' · ' + rubric.edition + ' · ' + rubric.pageLabel));
+          rubricList.append(node('li', rubric.label));
         }
-        if (!selection.size) rubricList.append(node('li', 'No historical rubrics confirmed.'));
+        if (!selection.size) rubricList.append(node('li', 'No rubrics selected.'));
         recordBody.replaceChildren(node('h2', 'PHC consultation record'),
           node('p', 'Draft from this workspace. Verify the wording before sharing.'), list,
-          node('h3', 'Confirmed historical rubric references'), rubricList);
+          node('h3', 'Selected rubrics'), rubricList);
       }
       record.addEventListener('toggle', () => { if (record.open) renderRecord(); });
       const print = action('Print or save PDF', () => {
@@ -1942,12 +1657,32 @@
         window.print();
       });
       record.append(node('summary', 'Case record and PDF'), action('Refresh case record', renderRecord), print, recordBody);
-      const reviewTitle = node('h3', 'Live symptom and rubric draft');
-      reviewTitle.tabIndex = -1;
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
-      const tools = [recorder, upload, transcript, translation];
-      if (saved) tools.push(savedConsultationSummary(saved, ui));
+      const notesInput = node('section');
+      notesInput.append(historyField, historyStatus);
+      let activeMode = mode || (preview.value ? 'record' : 'manual');
+      const prior = saved?.session_details?.rubrics || [];
+      const analysis = consultationAnalysis({transcript, history, notesMode: () => activeMode === 'manual',
+        audioBusy: () => Boolean(recorder.isCapturing?.() || recorder.isTranscribing?.() || upload.isTranscribing()),
+        api:ui.api, sources, prior, onSelection:prescription.updateChoices});
+      const {selection} = analysis;
+      const inputModes = node('div');
+      inputModes.className = 'phc-input-modes';
+      inputModes.setAttribute('role', 'group');
+      inputModes.setAttribute('aria-label', 'Audio transcription input');
+      const inputs = [['record', 'Record audio', recorder], ['upload', 'Upload audio', upload], ['manual', 'Notes', notesInput]];
+      function selectInput(key) {
+        activeMode = key;
+        for (const [index, [mode, , input]] of inputs.entries()) {
+          input.hidden = key !== mode;
+          inputModes.children[index].setAttribute('aria-pressed', String(key === mode));
+        }
+        analysis.invalidate();
+      }
+      for (const [mode, label] of inputs) inputModes.append(action(label, () => selectInput(mode)));
+      selectInput(activeMode);
+      const savedAudio = saved ? savedConsultationSummary(saved, ui) : node('div');
       let previousRequest;
       const previousVisit = () => previousRequest ||= ui.api(endpoint + '?section=previous-consultation&visitId=' + visit.id)
         .then(result => result.previous).catch(error => {
@@ -1978,27 +1713,16 @@
       const shortcuts = node('div');
       shortcuts.className = 'phc-consultation-shortcuts';
       shortcuts.append(record, previous);
-      const review = [reviewTitle, importKent, liveStatus, confirmDrafts, liveChart, moreSymptoms, useTranscript, openStudy, studyStatus, study];
       const reviewNotice = node('p', 'By saving as reviewed or printing an updated prescription, you confirm you are a qualified clinician and have reviewed this version.');
-      const caseFields = [historyField, historyStatus, observationsField, reviewNotice, oldPrescription, prescription.panel,
-        notesToRubrics, searchRubrics];
-      if (mode === 'record') recorder.open = true;
-      if (mode === 'upload') {
-        upload.open = true;
-        tools[0] = upload;
-        tools[1] = recorder;
-      }
       const audioPanel = node('section');
       audioPanel.className = 'phc-consultation-panel';
-      audioPanel.append(ui.el('h3', 'Audio and transcript'), ...tools);
+      const previewButton = action('Preview', analysis.open);
+      audioPanel.append(ui.el('h3', 'Audio transcription'), inputModes, recorder, upload, notesInput,
+        previewButton, analysis.box, savedAudio);
       const casePanel = node('section');
       casePanel.className = 'phc-consultation-panel';
-      casePanel.append(ui.el('h3', 'Case notes'), ...caseFields);
-      const reviewPanel = node('section');
-      reviewPanel.className = 'phc-consultation-panel phc-consultation-review';
-      reviewPanel.append(...review);
-      const panels = mode === 'record' || mode === 'upload'
-        ? [audioPanel, casePanel, reviewPanel] : [casePanel, audioPanel, reviewPanel];
+      casePanel.append(ui.el('h3', 'Case notes'), observationsField, reviewNotice, oldPrescription, prescription.panel);
+      const panels = [audioPanel, casePanel];
       let pendingAudio;
       const getAudio = () => recorder.currentAudio?.() || (consent.granted() && upload.currentAudio());
       const hasUnsavedAudio = () => Boolean(recorder.isCapturing?.() || getAudio());
@@ -2051,16 +1775,12 @@
           }
           pendingAudio.uploaded = true;
         }
-        const rubrics = new Map();
-        for (const {label, source, pageLabel} of [...(saved?.session_details?.rubrics || []), ...selection.values()]) {
-          rubrics.set([label, source, pageLabel].join('\n'), {label, source, pageLabel});
-        }
         ui.message('Saving consultation…', false, 'editorMessage');
         const result = await ui.api(endpoint, {
           action: 'consultation', visitId: visit.id, version: saved?.version || 0,
           history: historyText, observations: values.observations, follow_up: saved?.follow_up || '',
           prescription: items, follow_up_on: values.follow_up_on || null,
-          session: {transcript: preview.value, rubrics: [...rubrics.values()]},
+          session: {transcript: preview.value, rubrics: savedRubrics(selection.values())},
           recordingId: file ? pendingAudio.id : null,
           storageConsent: true,
           consent: true,
@@ -2078,18 +1798,16 @@
       }, {workspace: true, beforeClose: () => {
         const edited = historyWithoutEmptyHeadings(history.value) !== historyWithoutEmptyHeadings(saved?.history || '') ||
           observations.value !== (saved?.observations || '') ||
-          preview.value !== (saved?.session_details?.transcript || '') || selection.size ||
+          preview.value !== (saved?.session_details?.transcript || '') ||
+          JSON.stringify(savedRubrics(selection.values())) !== JSON.stringify(saved?.session_details?.rubrics || []) ||
           JSON.stringify(prescription.values()) !== initialPrescription ||
           followUpDate.value !== (saved?.follow_up_on || '');
         if (!hasUnsavedAudio() && !edited) return true;
         return window.confirm('Close this visit and discard the unsaved consultation changes?');
       }});
       if (mode === 'manual') history.focus();
-      if (mode === 'manual' || preview.value) refreshLiveChart();
       document.getElementById('editor').addEventListener('close', () => {
-        resetTranslation();
-        clearTimeout(liveTimer);
-        chartVersion++;
+        analysis.close();
         stopDictation();
         disposeRecording();
       }, {once: true});
@@ -2099,8 +1817,7 @@
   }
 
   function consultationRecorder(preview, ui, consent) {
-    const box = node('details');
-    box.append(node('summary', 'Record audio for this session'));
+    const box = node('section');
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       box.append(node('p', 'Local recording is unavailable in this browser.'));
       return box;
@@ -2114,6 +1831,7 @@
     let recorder, stream, url, recording, timer, clock, startedAt, capturedMs = 0;
     box.currentAudio = () => recording;
     box.isCapturing = () => start.disabled || !stop.disabled;
+    box.isTranscribing = () => voice.isTranscribing;
     const duration = node('p', 'Recorded time 00:00');
     function updateDuration() {
       const seconds = Math.floor((capturedMs + (startedAt === undefined ? 0 : performance.now() - startedAt)) / 1000);
@@ -2247,7 +1965,6 @@
           recording = new Blob(chunks, {type: recorder.mimeType});
           url = URL.createObjectURL(recording);
           void voice.transcribeRecording(recording, {durationMs: capturedMs});
-          if (voice.usedLiveRecognition) preview.dispatchEvent(new Event('phc:transcript-ready'));
           audio.src = url;
           audio.hidden = false;
           discard.disabled = false;
@@ -2286,15 +2003,14 @@
     const controls = node('div');
     controls.className = 'actions';
     controls.append(start, pause, resume, stop, discard);
-    const cloud = node('section');
-    cloud.setAttribute('aria-label', 'Saaras v4');
-    cloud.append(node('h4', 'Saaras v4 · Cloud transcription'), saarasNote, voice.saarasControls, saaras, cancelSaaras);
-    box.append(cloud, controls, duration, status, audio, voice.box);
+    const cloud = node('details');
+    cloud.append(node('summary', 'Saaras v4 test'), saarasNote, voice.saarasControls, saaras, cancelSaaras);
+    box.append(controls, duration, status, audio, voice.box, cloud);
     return box;
   }
 
   function consultationUpload(preview, ui, consent) {
-    const box = node('details');
+    const box = node('section');
     const picker = node('input');
     box.currentAudio = () => picker.files[0];
     picker.type = 'file';
@@ -2308,6 +2024,7 @@
       voice.abort();
     };
     let active = false;
+    box.isTranscribing = () => active;
     const transcribe = action('Transcribe uploaded audio', async () => {
       const file = picker.files[0];
       if (active) return;
@@ -2331,7 +2048,7 @@
         voice.setStatus('Uploaded audio transcription stopped.');
       }
     });
-    box.append(node('summary', 'Upload audio for this session'), label, voice.box, transcribe);
+    box.append(label, voice.box, transcribe);
     return box;
   }
 
@@ -2347,8 +2064,15 @@
       [['hi-IN', 'Hindi / Hinglish'], ['en-IN', 'English'], ['unknown', 'Auto-detect']]);
     const saarasOutput = ui.field('saarasOutput', 'Saaras transcript output', 'select', 'transcribe',
       [['transcribe', 'Original language (Hindi in देवनागरी)'], ['codemix', 'Hindi + English words'], ['translate', 'English translation']]);
-    let retryPart;
-    const retry = action('Retry Saaras transcription', () => void retryPart?.());
+    let retryPart, activeTranscriptions = 0;
+    async function whileTranscribing(task) {
+      activeTranscriptions++;
+      try { return await task(); }
+      finally { activeTranscriptions--; }
+    }
+    const retry = action('Retry Saaras transcription', () => {
+      if (retryPart) void whileTranscribing(retryPart);
+    });
     retry.hidden = true;
     let useSarvam = false, localApproved = false;
     let saarasSettings;
@@ -2508,7 +2232,6 @@
               }
               retryPart = undefined;
               controls.setSaarasPending(false);
-              if (receivedText) target.dispatchEvent(new Event('phc:transcript-ready'));
               status.textContent = receivedText ? 'Saaras transcript ready for review.'
                 : 'Saaras found no speech in this recording. Play it back to check the microphone and volume.';
             } catch (error) {
@@ -2571,7 +2294,6 @@
             worker = null;
             if (data.text) {
               appendTranscript(data.text.trim());
-              target.dispatchEvent(new Event('phc:transcript-ready'));
             }
             status.textContent = !data.text ? 'No speech recognized.'
               : fallbackLanguage === 'hindi' && !/\p{Script=Devanagari}/u.test(data.text)
@@ -2610,7 +2332,8 @@
       status.textContent = 'PHC can transcribe the audio on this device after recording stops.';
     }
     box.append(retry, status);
-    const controls = {box, saarasControls, prepare, start, stop, abort, transcribeRecording,
+    const controls = {box, saarasControls, prepare, start, stop, abort,
+      transcribeRecording: (...args) => whileTranscribing(() => transcribeRecording(...args)),
       setSaarasPending() {},
       setStatus(text) { status.textContent = text; },
       cancelSaaras() {
@@ -2623,7 +2346,7 @@
         localApproved = true;
         fallbackLanguage = localLanguages[select.value];
       },
-      get usedLiveRecognition() { return localApproved && !fallbackLanguage; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
+      get isTranscribing() { return activeTranscriptions > 0; }, get limit() { return useSarvam ? 40 * 60 * 1000 : 900000; }};
     return controls;
   }
 
@@ -2664,866 +2387,293 @@
     return btoa(blocks.join(''));
   }
 
-  function kentPrivateReader() {
-    const box = node('details');
-    const picker = node('input');
-    picker.type = 'file';
-    picker.accept = '.html,text/html';
-    const label = node('label', 'Choose Kent_Repertory_Formatted.html');
-    label.append(picker);
-    const search = node('input');
-    search.type = 'search';
-    const searchLabel = node('label', 'Search your Kent reference');
-    searchLabel.append(search);
-    const status = node('p');
-    status.setAttribute('role', 'status');
-    const results = node('div');
-    let lines = [];
-    function copy(source, target) {
-      for (const child of source.childNodes) {
-        if (child.nodeType === 3) {
-          target.append(child.textContent);
-          continue;
-        }
-        const tag = child.nodeName.toLowerCase();
-        if (!['span', 'strong', 'i', 'br'].includes(tag)) continue;
-        const item = node(tag);
-        const color = child.getAttribute('style')?.match(/^color:(#[a-f0-9]{6})$/i);
-        if (tag === 'span' && color) item.style.color = color[1];
-        copy(child, item);
-        target.append(item);
-      }
+  const rubricKey = ({label, source, pageLabel}) => JSON.stringify([label, source, pageLabel]);
+  const savedRubrics = rubrics => Array.from(rubrics, ({label, source, pageLabel}) => ({label, source, pageLabel}));
+
+  function medicineResult(rubrics) {
+    const rows = rankedMedicines(rubrics.values());
+    if (!rows.length) return node('p', 'No medicine entries for the selected rubrics.');
+    const wrapper = node('div');
+    wrapper.className = 'phc-medicine-result';
+    const table = node('table');
+    table.setAttribute('aria-label', 'Medicine results');
+    const heading = table.createTHead().insertRow();
+    for (const label of ['Medicine', 'Rubric matches', 'Grade total']) heading.append(node('th', label));
+    const body = table.createTBody();
+    for (const {name, matched, graded, total} of rows) {
+      const row = body.insertRow();
+      row.append(node('th', name), node('td', String(matched)), node('td', graded ? String(total) : '—'));
+      row.firstChild.scope = 'row';
     }
-    function render() {
-      results.replaceChildren();
-      const query = normalize(search.value).trim();
-      if (!query || !lines.length) return;
-      const matches = lines.filter(line => line.text.includes(query));
-      status.textContent = matches.length + ' matching passages. Showing up to 30.';
-      for (const match of matches.slice(0, 30)) {
-        const passage = node('p');
-        copy(match.paragraph, passage);
-        const result = node('article');
-        result.className = 'card';
-        result.style.backgroundColor = '#fff';
-        result.style.color = '#000';
-        result.append(node('h3', match.page), passage);
-        results.append(result);
-      }
-    }
-    search.addEventListener('input', render);
-    picker.addEventListener('change', async () => {
-      lines = [];
-      results.replaceChildren();
-      const file = picker.files[0];
-      if (!file) return;
-      status.textContent = 'Reading your local reference…';
-      try {
-        if (file.size > 25 * 1024 * 1024) throw Error('Choose a formatted Kent file under 25 MB.');
-        const template = node('template');
-        template.innerHTML = await file.text();
-        const pages = template.content.querySelectorAll('section[id^="page-"]');
-        if (!pages.length) throw Error('Choose the formatted Kent reference file.');
-        for (const page of pages) {
-          for (const paragraph of page.querySelectorAll('p')) {
-            lines.push({page: 'PDF page ' + page.id.slice(5), paragraph, text: normalize(paragraph.textContent)});
-          }
-        }
-        status.textContent = pages.length + ' pages loaded. Enter a heading or phrase.';
-        render();
-      } catch (error) {
-        status.textContent = error.message;
-      }
-    });
-    box.append(node('summary', 'Kent Repertory · Private formatted reference'),
-      node('p', 'Open your formatted copy to search the original text with its colours, bold and italics. The file stays in this tab.'),
-      label, searchLabel, status, results);
-    return box;
+    wrapper.append(table, node('p', 'Grade totals use verified grades. Review the results before using them in a consultation.'));
+    return wrapper;
   }
 
-  function boerickeOcrReader() {
-    const reader = node('details');
-    reader.className = 'phc-repertory-ocr';
-    // Visually checked against the uploaded scan, printed pages 553–554.
-    const verifiedItalics = new Map([
-      ['AWKWARD', ['Apis', 'Bov.', 'Nat. m.']],
-      ['CATALEPSY', ['Acon.', 'Can. ind.', 'Crot. casc.', 'morph.', 'Mosch.', 'Op.']],
-      ['COMPREHENSION —Easy', ['Coff.']],
-      ['Coma Vigil', ['Hyos.']],
-      ['Rapid answering', ['Lach.']],
-      ['Slow answering, relapses', ['Helleb.', 'Phos. ac.']]
-    ]);
-    const secondPageItalics = new Map([
-      ['Epileptic', ['Be//.', 'Cupr. ac.', 'CEnanibe', 'Sil.']],
-      ['Masturbatic', ['Agn.', 'Phos. ac.', 'Staph.']],
-      ['Senile', ['Aur. iod.', 'Bar. c.', 'Phos.']],
-      ['Syphilitic', ['Kali iod.']],
-      ['Jealousy', ['Lach.']],
-      ['Joy, excessive', ['Coff.']],
-      ['Shame, mortification, reserved displeasure', ['Staph.']],
-      ['Downward motion, falling', ['Bor.', 'Sanic.']],
-      ['Motion', ['Bry.']],
-      ['Music', ['Acon.', 'Ambra.', 'Nat. c.', 'Sab.']]
-    ]);
-    function formattedLine(line, index) {
-      const trimmed = line.trim();
-      if (/^[A-Z][A-Z ,&()'’-]{2,65}$/u.test(trimmed)) return node('h3', line);
-      const split = line.match(/^(.{2,105}?)([—–]|:\s)(.*)$/u);
-      const paragraph = node('p');
-      if (split && /\p{L}/u.test(split[1])) {
-        paragraph.append(node('strong', split[1]), split[2]);
-        const words = (index < 22 ? verifiedItalics : index < 51 ? secondPageItalics : null)?.get(split[1].trim()) || [];
-        let offset = 0;
-        for (const word of words) {
-          const start = split[3].indexOf(word, offset);
-          if (start === -1) continue;
-          paragraph.append(split[3].slice(offset, start), node('i', word));
-          offset = start + word.length;
-        }
-        paragraph.append(split[3].slice(offset));
-      } else {
-        paragraph.textContent = line;
-      }
-      return paragraph;
-    }
+  function rubricSelection(selection, {onChange} = {}) {
+    const box = node('section');
+    box.className = 'phc-rubric-selection';
+    const output = node('div');
+    output.hidden = true;
+    const list = node('ul');
+    list.className = 'phc-rubric-list';
     const status = node('p');
     status.setAttribute('role', 'status');
-    const search = node('input');
-    search.type = 'search';
-    const label = node('label', 'Search the Boericke repertory OCR');
-    label.append(search);
-    const results = node('div');
-    let lines;
-    function render() {
-      if (!lines) return;
-      const query = normalize(search.value).trim();
-      results.replaceChildren();
-      if (!query) {
-        status.textContent = 'Search a heading or phrase, or open the full OCR below.';
-        return;
-      }
-      const matches = lines.flatMap((line, index) => normalize(line).includes(query) ? [{line, index}] : []);
-      status.textContent = matches.length + ' matching lines' + (matches.length > 60 ? '. Showing the first 60.' : '.');
-      for (const {line, index} of matches.slice(0, 60)) results.append(formattedLine(line, index));
-    }
-    search.addEventListener('input', render);
-    const full = node('details');
-    full.append(node('summary', 'Read full repertory and index'));
-    full.addEventListener('toggle', () => {
-      if (!full.open || !lines || full.children.length > 1) return;
-      const content = document.createDocumentFragment();
-      lines.forEach((line, index) => {
-        if (line.trim()) content.append(formattedLine(line, index));
-      });
-      full.append(content);
+    const pending = new Set();
+    const show = action('Show result', () => {
+      output.hidden = false;
+      render();
+      output.firstChild.focus();
     });
-    const original = node('a', 'Read the original scan with printed italics');
-    original.href = 'https://archive.org/details/materiamedicawit0000will/page/553/mode/2up';
-    original.target = '_blank';
-    original.rel = 'noopener noreferrer';
-    const source = node('p');
-    source.append(original);
-    reader.append(node('summary', 'Boericke Repertory · Full OCR'),
-      source,
-      node('p', 'Oscar E. Boericke · Ninth edition, 1927 · Historical reference. OCR may contain errors. Italics are shown where checked against printed page 553.'),
-      label, status, results, full);
-    let loading = false;
-    reader.addEventListener('toggle', async () => {
-      if (!reader.open || lines || loading) return;
-      loading = true;
-      full.hidden = true;
-      status.textContent = 'Loading repertory OCR…';
+    box.append(show, output, node('h3', 'Selected rubrics'), list, status);
+    function render() {
+      list.replaceChildren();
+      show.disabled = !selection.size;
+      show.hidden = !output.hidden;
+      if (!selection.size) list.append(node('li', 'No rubrics selected.'));
+      for (const [key, rubric] of selection) {
+        const item = node('li');
+        const remove = action('Remove', () => {
+          selection.delete(key);
+          render();
+          onChange?.();
+        });
+        remove.setAttribute('aria-label', 'Remove ' + rubric.label);
+        item.append(node('span', rubric.label), remove);
+        list.append(item);
+      }
+      if (!output.hidden) {
+        const title = node('h3', 'Result');
+        title.tabIndex = -1;
+        output.replaceChildren(title, medicineResult(selection));
+      }
+    }
+    async function add(entry, current = () => true) {
+      const key = rubricKey(entry);
+      if (pending.has(key) || selection.has(key)) return false;
+      if (selection.size >= 100) {
+        status.textContent = 'Select up to 100 rubrics per case.';
+        return false;
+      }
+      pending.add(key);
       try {
-        const response = await fetch('/assets/boericke-repertory-1927-ocr.txt');
-        if (!response.ok) throw Error('Could not load the repertory OCR.');
-        lines = (await response.text()).split('\n');
-        full.hidden = false;
+        const rubric = await loadRubric(entry);
+        if (!current() || !box.isConnected || selection.size >= 100) return false;
+        selection.set(key, rubric);
+        status.textContent = 'Rubric added.';
         render();
+        onChange?.();
+        return true;
       } catch {
-        status.textContent = 'Could not load the repertory OCR. Close and reopen this section to retry.';
+        status.textContent = 'Could not add this rubric. Try again.';
+        return false;
       } finally {
-        loading = false;
+        pending.delete(key);
       }
-    });
-    return reader;
-  }
-
-  function studyWorkflow() {
-    const guide = node('details');
-    guide.className = 'card';
-    guide.append(node('summary', 'Study workflow'));
-    const steps = [
-      ['Case Taking', 'Record the complaints, history and general symptoms described in a study case.'],
-      ['Symptom Analysis', 'Classify observations as mental generals, physical generals or particular symptoms.'],
-      ['Evaluation of Symptoms', 'Distinguish characteristic observations from common ones.'],
-      ['Totality of Symptoms', 'Organise the selected observations into one case summary.'],
-      ['Rubric Selection', 'Find and review corresponding historical rubrics and sub-rubrics.'],
-      ['Repertorial Analysis', 'Compare how historical sources recorded the selected rubrics and grades.'],
-      ['Materia Medica Reference', 'Read the corresponding historical descriptions in the Medicine section.']
-    ];
-    const list = node('ol');
-    for (const [heading, description] of steps) {
-      const item = node('li');
-      item.append(node('strong', heading), node('p', description));
-      list.append(item);
     }
-    const methods = node('ul');
-    for (const method of ['J. T. Kent · General to Particular',
-      'Bönninghausen · Particular to General', 'C. M. Boger · Pathological and General Approach']) {
-      methods.append(node('li', method));
-    }
-    const glossary = node('dl');
-    for (const [term, meaning] of [
-      ['Mental Generals', 'Observations about mood, emotions or thinking.'],
-      ['Physical Generals', 'Whole-person observations such as sleep, appetite or temperature preferences.'],
-      ['Particular Symptoms', 'Observations tied to a specific complaint or body area.'],
-      ['Modalities', 'Circumstances in which a symptom changes.'],
-      ['Concomitant Symptoms', 'Other symptoms that occur alongside the main complaint.'],
-      ['LSMC', 'Location, Sensation, Modality and Concomitant.'],
-      ['Rubrics and Sub-rubrics', 'Standard repertory headings and their narrower categories.'],
-      ['Remedy Gradation', 'The grade recorded by the source for an entry.'],
-      ['Totality of Symptoms', 'The selected observations considered together.'],
-      ['Susceptibility', 'A historical term describing a person’s responsiveness to influences.']
-    ]) {
-      glossary.append(node('dt', term), node('dd', meaning));
-    }
-    const medicine = action('Open Medicine', () => {
-      document.querySelector('#nav button[data-section="medicines"]')?.click();
-    });
-    guide.append(node('p', 'Traditional historical workflow for educational study.'),
-      node('h2', 'Seven steps'), list, node('h2', 'Traditional methods'), methods,
-      node('h2', 'Terminology'), glossary, medicine);
-    return guide;
+    render();
+    return {box, add, render};
   }
 
-  function historicalSourceLink(label, url) {
-    const link = node('a', label);
-    link.href = url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    return link;
-  }
-
-  function scanRubricForm(book, volume, reference, link, addRubric, leaf) {
-    const details = node('details');
-    const controls = node('div');
-    const path = node('input');
-    path.maxLength = 320;
-    const pathLabel = node('label', 'Rubric path using → between chapter, rubric and sub-rubric');
-    pathLabel.append(path);
-    const page = node('input');
-    page.maxLength = 20;
-    const pageLabel = node('label', 'Printed page from the scan');
-    pageLabel.append(page);
-    const remedies = node('textarea');
-    remedies.maxLength = 10000;
-    const remedyLabel = node('label', 'One historical medicine per line. Use name | grade and leave the grade blank if unclear.');
-    remedyLabel.append(remedies);
-    const confirmed = node('input');
-    confirmed.type = 'checkbox';
-    const confirmLabel = node('label');
-    confirmLabel.className = 'checkbox';
-    confirmLabel.append(confirmed, node('span', 'I checked the rubric, medicines and any grades against this source.'));
-    const status = node('p');
-    status.setAttribute('role', 'status');
-    const submit = action('Add reviewed rubric to chart', async () => {
-      if (!confirmed.checked || leaf === null && !page.value.trim()) {
-        status.textContent = 'Check the source, provide the printed page and confirm the review.';
-        return;
-      }
-      let rubric;
-      try {
-        rubric = scanRubricRecord(book, volume, reference, link, path.value, page.value, remedies.value);
-      } catch (error) {
-        status.textContent = error.message;
-        return;
-      }
-      submit.disabled = true;
-      const added = await addRubric(rubric);
-      status.textContent = added ? 'Reviewed rubric added to the historical medicine chart.' : 'This rubric is already selected or could not be added.';
-      if (added) {
-        path.value = page.value = remedies.value = '';
-        confirmed.checked = false;
-        details.open = false;
-      }
-      submit.disabled = false;
-    });
-    controls.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault();
-    });
-    controls.append(pathLabel, pageLabel, remedyLabel, confirmLabel, submit);
-    details.append(node('summary', 'Add rubric after reviewing scan'), controls, status);
-    return details;
-  }
-
-  function repertorySourceSearch(addRubric) {
-    const panel = node('details');
-    panel.className = 'card';
-    const controls = node('div');
+  function rubricFinder(library, selection, addRubric, sources) {
+    const box = node('details');
+    box.className = 'phc-rubric-finder';
     const source = node('select');
+    source.setAttribute('aria-label', 'Repertory');
+    source.add(new Option('Choose a repertory', ''));
+    for (const key of sources) source.add(new Option(sourceNames[key], key));
+    const sourceLabel = node('label', 'Repertory');
+    sourceLabel.append(source);
+    const chapter = node('select');
+    chapter.setAttribute('aria-label', 'Chapter');
+    const chapterLabel = node('label', 'Chapter');
+    chapterLabel.append(chapter);
     const query = node('input');
     query.type = 'search';
-    query.maxLength = 120;
-    const sourceLabel = node('label', 'Historical repertory');
-    const queryLabel = node('label', 'Search repertory source text');
-    sourceLabel.append(source);
+    query.setAttribute('aria-label', 'Search rubrics');
+    const queryLabel = node('label', 'Search rubrics');
     queryLabel.append(query);
-    const submit = action('Search source text', () => void search());
     const status = node('p');
     status.setAttribute('role', 'status');
-    const volumeList = node('ul');
-    const results = node('ul');
-    let catalog;
-    let searchVersion = 0;
-    let loading = false;
-    const index = new Map();
-
-    let requestedAll = false;
-    function showVolumes() {
-      searchVersion++;
-      results.replaceChildren();
-      const book = source.value === 'all' ? null : catalog[Number(source.value)];
-      status.textContent = book?.credit || 'Search all twelve volumes across six repertories.';
-      volumeList.replaceChildren(...(book?.volumes || []).map(volume => {
-        const row = node('li', volume.title + ' · ');
-        row.append(historicalSourceLink('Open scan', volume.scan), ' · ',
-          historicalSourceLink('PDF', volume.pdf), ' · ', historicalSourceLink('Catalogue', volume.source));
-        return row;
-      }));
-      volumeList.setAttribute('aria-label', book ? book.title + ' volumes' : 'Source volumes');
-    }
-
-    function loadVolume(volume) {
-      if (!index.has(volume.id)) {
-        const url = '/assets/repertory-text/' + volume.id + '.json.gz?v=1';
-        index.set(volume.id, (async () => {
-          const response = await fetch(url);
-          if (!response.ok || !response.body) throw Error('Source text unavailable.');
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          if (bytes[0] !== 31 || bytes[1] !== 139) return JSON.parse(new TextDecoder().decode(bytes));
-          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-          return new Response(stream).json();
-        })().catch(error => {
-          index.delete(volume.id);
-          throw error;
-        }));
-      }
-      return index.get(volume.id);
-    }
-
-    async function search() {
-      if (!catalog) return;
-      const raw = query.value.trim();
-      const english = /[\u0900-\u097f]/u.test(raw) ? englishSearchTerms(raw) : raw;
-      results.replaceChildren();
-      const version = ++searchVersion;
-      if (english.length < 2) {
-        status.textContent = raw ? 'Enter an English term or a recognised Hindi symptom.' : 'Enter a search term.';
-        return;
-      }
-      if ((english.match(/[\p{L}\p{N}]+/gu) || []).length > 10) {
-        status.textContent = 'Search with up to ten words for one symptom or rubric.';
-        return;
-      }
-      const books = source.value === 'all' ? catalog : [catalog[Number(source.value)]];
-      status.textContent = 'Searching ' + (books.length === 1 ? books[0].name : 'all six repertories') + '…';
-      const scans = await Promise.allSettled(books.flatMap(book => book.volumes.map(async volume => ({
-        book, volume,
-        matches: scanTextMatches(await loadVolume(volume), english, books.length === 1 ? 10 : 3)
-      }))));
-      if (version !== searchVersion || !panel.isConnected) return;
-      const failures = scans.filter(result => result.status === 'rejected').length;
-      const hits = scans.flatMap(result => {
-        if (result.status === 'rejected') return [];
-        const {book, volume, matches} = result.value;
-        return matches.map((match, order) => ({...match, book, volume, order}));
-      });
-      hits.sort((a, b) => b.score - a.score || a.order - b.order);
-      status.textContent = (english !== raw ? 'English lookup: ' + english + '. ' : '') +
-        (hits.length ? 'Showing ' + Math.min(hits.length, 30) + ' OCR matches.' : 'No OCR matches found.') +
-        (failures ? ' ' + failures + ' volume(s) could not be searched. Search again to retry.' : '');
-      for (const {book, volume, leaf, printedPage, content, offset} of hits.slice(0, 30)) {
-        const page = printedPage !== null ? ' · Printed page ' + printedPage
-          : leaf !== null ? ' · Scan page ' + (leaf + 1) : '';
-        const reference = book.name + ' · ' + volume.title + page;
-        const item = node('li');
-        const context = node('details');
-        const start = Math.max(0, offset - 150);
-        const end = Math.min(content.length, offset + 220);
-        item.append(node('strong', reference), node('p', (start ? '…' : '') + content.slice(start, end) +
-          (end < content.length ? '…' : '')));
-        context.append(node('summary', leaf === null ? 'Read surrounding OCR text' : 'Read page OCR'),
-          node('p', leaf === null ? content.slice(Math.max(0, offset - 530), offset + 570) : content));
-        const link = leaf === null ? volume.scan : volume.scan + '/page/n' + leaf + '/mode/1up';
-        item.append(context, historicalSourceLink(leaf === null ? 'Open source volume' : 'Open exact source page', link));
-        if (addRubric) item.append(scanRubricForm(book, volume, reference, link, addRubric, leaf));
-        results.append(item);
-      }
-    }
-    query.addEventListener('keydown', event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      void search();
-    });
-    source.addEventListener('change', showVolumes);
-    panel.addEventListener('toggle', async () => {
-      if (!panel.open || catalog || loading) return;
-      loading = true;
-      try {
-        const response = await fetch('/assets/repertory-sources.json?v=2');
-        if (!response.ok) throw Error('Source catalogue unavailable.');
-        catalog = await response.json();
-        source.replaceChildren(...catalog.map((book, i) =>
-          new Option(book.title + ' (' + book.edition + ')', i)), new Option('All six repertories', 'all'));
-        if (requestedAll) source.value = 'all';
-        showVolumes();
-        submit.disabled = false;
-        if (query.value.trim()) void search();
-      } catch {
-        status.textContent = 'The source catalogue could not be loaded. Close and reopen this panel to retry.';
-      } finally {
-        loading = false;
-      }
-    });
-    submit.disabled = true;
-    controls.append(sourceLabel, queryLabel, submit);
-    panel.append(node('summary', 'Search six historical repertories'),
-      node('p', 'Find wording in the source and check the scan before adding a rubric to the historical chart.'),
-      controls, status, volumeList, results);
-    return {
-      panel,
-      openWith(terms, all = false) {
-        requestedAll = all;
-        if (all && catalog) source.value = 'all';
-        panel.open = true;
-        query.value = terms;
-        query.focus();
-        if (catalog && terms) void search();
-      }
-    };
-  }
-
-  async function repertorisation(container, api, transcript, options = {}) {
-    const data = options.data || await api(endpoint + '?section=library');
-    const entries = studyEntries(data);
-    const sourceSearch = repertorySourceSearch(entry => addRubric(entry));
-    const sessionStudy = Boolean(transcript);
-    const saved = new Map((sessionStudy ? [] : data.progress).map(item => [item.book_id, item]));
-    const selected = options.selection || new Map(entries.filter(entry => saved.get(entry.id)?.bookmarked)
-      .map(entry => [entry.id, entry]));
-    const panel = node('section');
-    panel.className = 'card';
-    const input = node('input');
-    input.type = 'search';
-    const label = node('label', 'Search historical rubrics');
-    label.append(input);
-    const sourceFilter = node('select');
-    sourceFilter.add(new Option('All six repertories', ''));
-    for (const name of options.sources || orderedRepertories(repertorySources)) {
-      sourceFilter.add(new Option(sourceNames[name], name));
-    }
-    const sourceFilterLabel = node('label', 'Rubric source');
-    sourceFilterLabel.append(sourceFilter);
-    const chapterPicker = node('select');
-    const chapterLabel = node('label', 'Kent chapter');
-    chapterLabel.append(chapterPicker);
-    const chapterSummary = node('p');
-    chapterSummary.setAttribute('role', 'status');
-    let browseOffset = 0;
-    let chapterRequest = 0;
-    const previous = action('Previous rubrics', () => {
-      browseOffset -= 40;
-      void renderResults();
-    });
-    const next = action('Next rubrics', () => {
-      browseOffset += 40;
-      void renderResults();
-    });
+    const list = node('ul');
+    list.className = 'phc-rubric-list';
+    let offset = 0, request = 0, timer;
+    const previous = action('Previous rubrics', () => { offset -= 40; void search(); });
+    const next = action('Next rubrics', () => { offset += 40; void search(); });
     const pager = node('div');
-    pager.hidden = true;
+    pager.className = 'actions';
     pager.append(previous, next);
-    async function refreshChapters() {
-      const request = ++chapterRequest;
-      const chosen = chapterPicker.value;
+    pager.hidden = true;
+    chapter.disabled = query.disabled = true;
+    chapter.add(new Option('Choose a chapter', ''));
+    async function chapters() {
+      const version = ++request;
+      const name = source.value;
+      clearTimeout(timer);
+      offset = 0;
+      chapter.disabled = query.disabled = true;
+      query.value = '';
+      chapter.replaceChildren(new Option('Choose a chapter', ''));
+      list.replaceChildren();
+      pager.hidden = true;
+      status.textContent = name ? 'Loading chapters…' : '';
+      if (!name) return;
       try {
-        await openKent();
-        if (request !== chapterRequest) return;
-        const counts = kentCount ? await kentRequest('chapters') : [];
-        if (request !== chapterRequest) return;
-        chapterPicker.replaceChildren(new Option('All chapters', ''));
-        for (const {chapter, count} of counts) {
-          chapterPicker.add(new Option(chapter + ' (' + count.toLocaleString('en-IN') + ')', chapter));
-        }
-        chapterPicker.value = counts.some(({chapter}) => chapter === chosen) ? chosen : '';
-        chapterPicker.disabled = !counts.length;
-        chapterSummary.textContent = counts.length
-          ? counts.length + ' Kent chapters · ' + kentCount.toLocaleString('en-IN') + ' rubrics'
-          : 'The full Kent index is required to browse chapters.';
+        const entries = await library();
+        if (name === 'Kent') await openKent().catch(() => {});
+        const names = name === 'Kent' && kentCount
+          ? (await kentRequest('chapters')).map(({chapter}) => chapter)
+          : [...new Set(entries.filter(entry => entry.source === name).map(entry => entry.chapter))];
+        if (version !== request) return;
+        for (const value of names) chapter.add(new Option(value, value));
+        chapter.disabled = !names.length;
+        status.textContent = names.length ? '' : 'No searchable chapters for this repertory.';
       } catch {
-        if (request === chapterRequest) chapterSummary.textContent = 'Kent chapters could not be loaded.';
+        if (version === request) status.textContent = 'Could not load chapters. Choose the repertory again to retry.';
       }
     }
-    chapterPicker.disabled = true;
-    chapterPicker.add(new Option('All chapters', ''));
-    chapterPicker.addEventListener('change', () => {
-      clearTimeout(searchTimer);
-      browseOffset = 0;
-      reviewChapter = '';
-      reviewBroaderTerms = undefined;
-      void renderResults();
-    });
-    sourceFilter.addEventListener('change', () => {
-      if (sourceFilter.value && sourceFilter.value !== 'Kent') {
-        chapterPicker.value = '';
-        if (kentPathQuery(input.value)) input.value = '';
+    async function search() {
+      const version = ++request;
+      const name = source.value, chosenChapter = chapter.value;
+      const terms = query.value.trim();
+      const branch = kentPathQuery(terms);
+      list.replaceChildren();
+      pager.hidden = true;
+      query.disabled = !chosenChapter;
+      if (!chosenChapter) return;
+      if (branch && normalize(branch.chapter) !== normalize(chosenChapter)) {
+        status.textContent = 'Choose the chapter at the start of the rubric path.';
+        return;
       }
-      browseOffset = 0;
-      void renderResults();
-    });
-    const results = node('ul');
-    const review = node('div');
-    const excerptList = node('ul');
-    let excerptLimit = 30;
-    const moreExcerpts = action('Show more transcript excerpts', () => {
-      excerptLimit += 30;
-      refreshTranscript();
-    });
-    const symptom = node('input');
-    const english = node('input');
-    let reviewChapter = '';
-    let reviewBroaderTerms;
-    const reviewNotice = node('p');
-    reviewNotice.setAttribute('role', 'status');
-    async function reviewExcerpt(excerpt, terms = englishSearchTerms(excerpt), preferredId) {
-      symptom.value = excerpt;
-      chapterPicker.value = '';
-      sourceFilter.value = '';
-      browseOffset = 0;
-      ({chapter: reviewChapter, broaderTerms: reviewBroaderTerms} = rubricSearchContext(excerpt));
-      reviewNotice.textContent = '';
-      english.value = terms;
-      input.value = terms;
-      await renderResults(preferredId);
-    }
-    function refreshTranscript() {
-      if (!sessionStudy) return;
-      const excerpts = transcriptExcerpts(transcript());
-      excerptList.replaceChildren();
-      moreExcerpts.hidden = excerpts.length <= excerptLimit;
-      for (const excerpt of excerpts.slice(0, excerptLimit)) {
-        const item = node('li');
-        item.append(action(excerpt, () => {
-          void reviewExcerpt(excerpt);
-          symptom.focus();
-        }));
-        excerptList.append(item);
-      }
-    }
-    if (sessionStudy) {
-      const symptomLabel = node('label', 'Review and edit symptom wording');
-      const englishLabel = node('label', 'English rubric search terms');
-      englishLabel.append(english);
-      symptom.addEventListener('input', () => {
-        const {terms, chapter, broaderTerms} = rubricSearchContext(symptom.value);
-        english.value = terms;
-        reviewChapter = chapter;
-        reviewBroaderTerms = broaderTerms;
-        reviewNotice.textContent = '';
-      });
-      symptomLabel.append(symptom);
-      review.append(node('h3', 'Review transcript excerpts'),
-        node('p', 'Choose an excerpt and confirm what the patient reported before adding a rubric.'),
-        excerptList, moreExcerpts, symptomLabel, englishLabel, action('Find matching rubrics', () => {
-          if (transcriptExcerpts(symptom.value).length > 1) {
-            reviewNotice.textContent = 'Choose one symptom excerpt at a time for rubric search.';
+      const browsing = !terms || Boolean(branch);
+      status.textContent = 'Searching rubrics…';
+      try {
+        const entries = await library();
+        let lookup;
+        if (browsing) {
+          const path = branch?.path || [];
+          if (name === 'Kent' && kentCount) {
+            const batch = await kentRequest('browse', {chapter: chosenChapter, path, offset});
+            lookup = {...batch, matches: batch.matches.map(kentRubric)};
+          } else {
+            lookup = indexedBranch(entries, name, {chapter: chosenChapter, path}, offset);
+          }
+        } else {
+          const context = repertorySearchQuery(terms);
+          if (context.needsReview) {
+            if (version === request) status.textContent = 'Enter one clear symptom or a rubric heading.';
             return;
           }
-          if (english.value.trim() !== englishSearchTerms(symptom.value)) reviewBroaderTerms = undefined;
-          input.value = english.value.trim() || symptom.value.trim();
-          void renderResults();
-        }), action('Search historical source text', () => sourceSearch.openWith(english.value.trim())), reviewNotice);
+          [lookup] = await historicalMatches(entries, [{
+            query: context.query, chapter: chosenChapter,
+            broaderTerms: context.chapter === chosenChapter ? context.broaderTerms : undefined
+          }], 40, [name]);
+        }
+        if (version !== request || !box.isConnected) return;
+        const {matches, total} = lookup;
+        status.textContent = !total ? 'No matching rubrics in this chapter.'
+          : browsing ? 'Rubrics ' + (offset + 1) + '–' + (offset + matches.length) + ' of ' + total
+            : matches.length < total ? 'Showing ' + matches.length + ' of ' + total + ' matches. Refine your search for more.' : '';
+        for (const entry of matches) {
+          const item = node('li');
+          const add = action(selection.has(rubricKey(entry)) ? 'Added' : 'Add', async () => {
+            add.disabled = true;
+            await addRubric(entry, () => version === request);
+            sync();
+          });
+          add.setAttribute('aria-label', 'Add ' + entry.label);
+          add.disabled = selection.has(rubricKey(entry));
+          item.dataset.rubricKey = rubricKey(entry);
+          item.append(node('span', entry.label), add);
+          list.append(item);
+        }
+        pager.hidden = !browsing || total <= 40;
+        previous.disabled = !offset;
+        next.disabled = offset + matches.length >= total;
+      } catch {
+        if (version === request) status.textContent = 'Could not search rubrics. Try again.';
+      }
     }
-    const selection = node('ul');
-    const chart = node('table');
-    chart.className = 'kent-study-table';
-    const header = chart.createTHead().insertRow();
-    for (const label of ['Historical source', 'Chapter', 'Selected entries']) header.append(node('th', label));
-    const chartBody = chart.createTBody();
-    const gradeChart = node('div');
+    function sync() {
+      for (const item of list.children) {
+        const added = selection.has(item.dataset.rubricKey);
+        const button = item.querySelector('button');
+        button.disabled = added;
+        button.textContent = added ? 'Added' : 'Add';
+      }
+    }
+    source.addEventListener('change', chapters);
+    chapter.addEventListener('change', () => {
+      clearTimeout(timer);
+      query.value = '';
+      offset = 0;
+      void search();
+    });
+    query.addEventListener('input', () => {
+      request++;
+      clearTimeout(timer);
+      offset = 0;
+      list.replaceChildren();
+      pager.hidden = true;
+      status.textContent = 'Searching rubrics…';
+      timer = setTimeout(search, 160);
+    });
+    box.append(node('summary', 'Find rubric in repertory'), sourceLabel, chapterLabel, queryLabel, status, list, pager);
+    return {box, sync};
+  }
+
+  async function restoreRubrics(selection, library) {
+    const entries = await library();
+    await openKent().catch(() => {});
+    await Promise.all([...selection].map(async ([key, saved]) => {
+      if (saved.id) return;
+      let rubric = entries.find(entry => rubricKey(entry) === key);
+      if (!rubric && saved.source === 'Kent' && kentCount) {
+        const branch = kentPathQuery(saved.label);
+        if (branch) {
+          const {matches} = await kentRequest('browse', {...branch, offset:0});
+          rubric = matches.map(kentRubric).find(entry => rubricKey(entry) === key);
+        }
+      }
+      if (rubric) {
+        const loaded = await loadRubric(rubric);
+        if (selection.get(key) === saved) selection.set(key, loaded);
+      }
+    }));
+  }
+
+  async function repertorisation(container, api) {
+    const data = await api(endpoint + '?section=library');
+    const entries = studyEntries(data);
+    const library = () => Promise.resolve(entries);
+    const saved = new Map(data.progress.map(item => [item.book_id, item]));
+    const selection = new Map(entries.filter(entry => saved.get(entry.id)?.bookmarked).map(entry => [rubricKey(entry), entry]));
+    const panel = node('section');
+    panel.className = 'card phc-repertorisation';
+    const selected = rubricSelection(selection, {onChange: () => finder.sync()});
+    const finder = rubricFinder(library, selection, selected.add, orderedRepertories(repertorySources));
+    finder.box.open = true;
     const status = node('p');
     status.setAttribute('role', 'status');
-    let saving = false;
-    const pending = new Set();
-    let version = 0;
-    let indexVersion = 0;
-    let searchTimer;
     const save = action('Save study list', async () => {
-      saving = true;
-      renderSelection();
+      save.disabled = true;
+      const keys = new Set(selection.keys());
       try {
         for (const entry of entries) {
           const prior = saved.get(entry.id);
-          if (Boolean(prior?.bookmarked) === selected.has(entry.id)) continue;
-          const {progress: updated} = await api(endpoint, {
-            action: 'progress', bookId: entry.id,
-            bookmarked: selected.has(entry.id), note: prior?.note || ''
-          });
-          saved.set(entry.id, updated);
+          const bookmarked = keys.has(rubricKey(entry));
+          if (Boolean(prior?.bookmarked) === bookmarked) continue;
+          const {progress} = await api(endpoint, {action:'progress', bookId:entry.id, bookmarked, note:prior?.note || ''});
+          saved.set(entry.id, progress);
         }
         status.textContent = 'Study list saved.';
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        saving = false;
-        renderSelection();
-        void renderResults();
+        save.disabled = false;
       }
     });
-    async function addRubrics(entries, stillCurrent = () => true) {
-      if (saving) return false;
-      const unique = new Map(entries.map(entry => [entry.id, entry]));
-      const additions = [...unique.values()].filter(entry => !pending.has(entry.id) && !selected.has(entry.id));
-      if (!additions.length) return false;
-      const index = indexVersion;
-      for (const entry of additions) pending.add(entry.id);
-      status.textContent = 'Loading source rubric…';
-      try {
-        const rubrics = await Promise.all(additions.map(loadRubric));
-        if (index !== indexVersion || !stillCurrent()) return false;
-        for (const rubric of rubrics) selected.set(rubric.id, rubric);
-        return true;
-      } catch (error) {
-        if (index === indexVersion) status.textContent = error.message;
-        return false;
-      } finally {
-        for (const entry of additions) pending.delete(entry.id);
-        if (status.textContent === 'Loading source rubric…') status.textContent = '';
-        renderSelection();
-      }
-    }
-    const addRubric = (entry, stillCurrent) => addRubrics([entry], stillCurrent);
-    async function renderResults(preferredId) {
-      const request = ++version;
-      const raw = input.value.trim();
-      const pickedChapter = chapterPicker.value;
-      const branch = kentPathQuery(raw);
-      const indexedSource = sourceFilter.value && sourceFilter.value !== 'Kent' ? sourceFilter.value : '';
-      const browsing = Boolean(branch) || (!raw && Boolean(pickedChapter || indexedSource));
-      const lookupQuery = branch ? {query: ''} : repertorySearchQuery(raw, reviewChapter, reviewBroaderTerms);
-      const chapter = branch?.chapter || pickedChapter || lookupQuery.chapter;
-      const {query, needsReview} = lookupQuery;
-      pager.hidden = true;
-      results.replaceChildren();
-      if (needsReview) {
-        results.append(node('li', 'Enter one clear symptom or an English rubric heading to search.'));
-        return;
-      }
-      if (!query && !browsing) {
-        results.append(node('li', 'Choose a Kent chapter to read its rubrics, or search by symptom.'));
-        return;
-      }
-      results.append(node('li', 'Searching historical rubrics…'));
-      try {
-        let lookup;
-        if (browsing && indexedSource) {
-          lookup = indexedBranch(entries, indexedSource, branch, browseOffset);
-        } else if (browsing) {
-          await openKent();
-          if (!kentCount) {
-            results.replaceChildren(node('li', kentIndexHint(chapter)));
-            return;
-          }
-          const batch = await kentRequest('browse', {chapter, path: branch?.path, offset: browseOffset});
-          lookup = {...batch, matches: batch.matches.map(kentRubric), fullKent: true};
-        } else {
-          [lookup] = await historicalMatches(entries, [{query, chapter,
-            broaderTerms: !pickedChapter || pickedChapter === lookupQuery.chapter ? lookupQuery.broaderTerms : undefined}], 40,
-            pickedChapter ? ['Kent'] : sourceFilter.value ? [sourceFilter.value] : options.sources || orderedRepertories(repertorySources));
-        }
-        const {matches, total, broader, fullKent} = lookup;
-        if (request !== version) return;
-        if (preferredId) matches.sort((a, b) => Number(b.id === preferredId) - Number(a.id === preferredId));
-        results.replaceChildren();
-        if (!browsing && query !== raw) results.append(node('li', 'English lookup: ' + chapter + ' → ' + query));
-        for (const entry of matches) {
-          const item = node('li');
-          const add = action('Add ' + entry.label + ' (' + entry.source + ')', async () => {
-            add.disabled = true;
-            await addRubric(entry);
-            if (request === version) void renderResults(preferredId);
-          });
-          add.disabled = saving || pending.has(entry.id) || selected.has(entry.id);
-          item.append(add, node('p', entry.edition + ' · ' + entry.pageLabel));
-          if (entry.pageUrl) item.append(historicalSourceLink('Open source page', entry.pageUrl));
-          if (!entry.privateKent && entries.some(candidate =>
-            candidate.source === entry.source && candidate.label.startsWith(entry.label + ' → '))) {
-            item.append(action('Browse this rubric branch', () => {
-              sourceFilter.value = entry.source;
-              chapterPicker.value = '';
-              input.value = entry.label;
-              browseOffset = 0;
-              clearTimeout(searchTimer);
-              void renderResults();
-            }));
-          }
-          if (entry.privateKent) {
-            const read = action('Read rubric', async () => {
-              read.disabled = true;
-              const reading = node('div', 'Loading rubric…');
-              reading.setAttribute('role', 'status');
-              item.append(reading);
-              try {
-                const rubric = await loadRubric(entry);
-                reading.replaceChildren(historicalMedicineReference(rubric.medicines),
-                  sourceExcerpt(rubric.sourceLines, true));
-                reading.removeAttribute('role');
-              } catch (error) {
-                reading.textContent = error.message;
-                read.disabled = false;
-              }
-            });
-            item.append(read);
-            if (!branch || normalize(entry.label) !== normalize(raw)) {
-              item.append(action('Browse this rubric branch', () => {
-                chapterPicker.value = entry.chapter;
-                input.value = entry.label;
-                browseOffset = 0;
-                clearTimeout(searchTimer);
-                void renderResults();
-              }));
-            }
-          }
-          results.append(item);
-        }
-        if (broader) results.prepend(node('li', 'Broader source rubrics. Check the missing qualifier.'));
-        if (!total) results.append(node('li', !indexedSource && !fullKent && fullKentChapters.has(chapter)
-          ? kentIndexHint(chapter, options.sources)
-          : 'No matching rubrics in the current index.'));
-        if (browsing && total) {
-          results.prepend(node('li', (branch ? raw : chapter || indexedSource) + ' · rubrics ' + (browseOffset + 1) + '–' +
-            (browseOffset + matches.length) + ' of ' + total));
-          pager.hidden = false;
-          previous.disabled = browseOffset === 0;
-          next.disabled = browseOffset + matches.length >= total;
-        } else if (total > matches.length) {
-          results.append(node('li', 'Showing ' + matches.length + ' of ' + total + ' matches. Refine your search to see more.'));
-        }
-      } catch (error) {
-        if (request === version) results.replaceChildren(node('li', error.message));
-      }
-    }
-    function renderSelection() {
-      selection.replaceChildren();
-      chartBody.replaceChildren();
-      gradeChart.replaceChildren();
-      const groups = new Map();
-      for (const entry of selected.values()) {
-        const key = entry.source + ' / ' + entry.chapter;
-        const group = groups.get(key) || {source: entry.source, chapter: entry.chapter, count: 0};
-        group.count++;
-        groups.set(key, group);
-        const item = node('li');
-        const remove = action('Remove ' + entry.label + ' (' + entry.source + ')', () => {
-          selected.delete(entry.id);
-          renderSelection();
-          void renderResults();
-        });
-        remove.disabled = saving;
-        item.append(remove, node('p', entry.edition + ' · ' + entry.pageLabel));
-        if (entry.pageUrl) item.append(historicalSourceLink('Open source page', entry.pageUrl));
-        item.append(historicalMedicineReference(entry.medicines));
-        if (entry.sourceLines) item.append(sourceExcerpt(entry.sourceLines));
-        selection.append(item);
-      }
-      for (const group of groups.values()) {
-        const row = chartBody.insertRow();
-        for (const value of [group.source, group.chapter, group.count]) row.insertCell().textContent = value;
-      }
-      chart.hidden = !selected.size;
-      if (selected.size) {
-        const table = node('table');
-        table.className = 'kent-study-table';
-        table.setAttribute('aria-label', 'Historical source grade entries');
-        const heading = table.createTHead().insertRow();
-        for (const label of ['Historical rubric', 'Medicine', 'Source grade']) heading.append(node('th', label));
-        const body = table.createTBody();
-        for (const entry of selected.values()) {
-          const medicines = [...(entry.medicines || [])];
-          medicines.sort((a, b) => (b.grade || 0) - (a.grade || 0) || a.name.localeCompare(b.name));
-          for (const medicine of medicines.length ? medicines : [null]) {
-            const row = body.insertRow();
-            row.insertCell().textContent = entry.label + ' · ' + entry.source + ' · ' + entry.pageLabel;
-            row.insertCell().textContent = medicine?.name || 'No medicine entry available';
-            row.insertCell().textContent = medicine?.grade ?? '—';
-          }
-        }
-        gradeChart.append(node('h3', 'Historical medicine grade chart'),
-          node('p', 'For historical study. A dash indicates an unverified source grade.'), table);
-        const editions = historicalGradeTotals(selected.values());
-        if (editions.length > 1) gradeChart.prepend(crossSourceMedicineChart(editions));
-        if (editions.some(edition => edition.rows.length)) {
-          const summary = node('details');
-          summary.open = true;
-          summary.append(node('summary', 'Historical grade totals'));
-          summary.append(node('p', 'Historical source coverage. Rows are ordered by the number of confirmed rubrics listing each medicine, then by the sum of verified source grades.'));
-          summary.append(node('p', 'Missing or conflicting grades count as a source match when the medicine is listed. Grade totals use verified grades only.'));
-          for (const {edition, selected: count, rows} of editions) {
-            if (!rows.length) continue;
-            const totals = node('table');
-            totals.className = 'kent-study-table';
-            const caption = totals.createCaption();
-            caption.textContent = edition + ' · ' + count + ' selected';
-            const labels = totals.createTHead().insertRow();
-            for (const label of ['Medicine', 'Rubric matches', 'Verified grade sum']) labels.append(node('th', label));
-            const body = totals.createTBody();
-            for (const {name, matched, graded, total} of rows) {
-              const row = body.insertRow();
-              for (const value of [name, matched + ' / ' + count, graded ? total : '—']) {
-                row.insertCell().textContent = value;
-              }
-            }
-            summary.append(totals);
-          }
-          gradeChart.prepend(summary, historicalComparison(selected.values()));
-        }
-      } else {
-        selection.append(node('li', 'No rubrics selected.'));
-      }
-      options.onSelection?.();
-      save.disabled = saving || !entries.some(entry =>
-        Boolean(saved.get(entry.id)?.bookmarked) !== selected.has(entry.id));
-    }
-    input.addEventListener('input', () => {
-      reviewChapter = '';
-      reviewBroaderTerms = undefined;
-      browseOffset = 0;
-      version++;
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(renderResults, 180);
-    });
-    function refreshIndex() {
-      indexVersion++;
-      renderSelection();
-      void refreshChapters();
-      void renderResults();
-    }
-    const searchOutput = [node('h2', 'Search results'), results, pager];
-    const selectionOutput = [node('h2', 'Selected rubrics'), selection, chart, gradeChart];
-    panel.append(review, sourceFilterLabel, chapterLabel, chapterSummary, label,
-      ...(sessionStudy ? [...selectionOutput, ...searchOutput] : [...searchOutput, ...selectionOutput]), status);
-    if (!sessionStudy) panel.append(kentImport(() => {
-      for (const [id, rubric] of selected) {
-        if (rubric.privateKent) selected.delete(id);
-      }
-      refreshIndex();
-    }), node('p', 'Save study list applies to built-in rubrics. Rubrics entered from a scan can be charted in this session.'), save);
-    refreshTranscript();
-    refreshIndex();
+    panel.append(finder.box, selected.box, save, status);
     container.replaceChildren(panel);
-    if (!sessionStudy) container.prepend(sourceSearch.panel, kentPrivateReader(), boerickeOcrReader(), studyWorkflow());
-    else panel.append(sourceSearch.panel);
-    return {refreshTranscript, refreshIndex, review: reviewExcerpt, add: addRubric, addBatch: addRubrics,
-      focusSearch: () => input.focus(), searchSources: terms => sourceSearch.openWith(terms, true)};
   }
 
   const medicineNames = new Map(Object.entries({
@@ -3668,7 +2818,7 @@
   }
 
   window.PHCSmartClinic = {
-    consultation, repertorisation, medicines, sourcePreferences, microphoneSetup,
+    consultation, repertorisation, medicines, microphoneSetup,
     close() {
       consultationRequest++;
       stopDictation();
