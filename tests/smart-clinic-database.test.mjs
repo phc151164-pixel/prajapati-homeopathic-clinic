@@ -6,6 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 const migration = readFileSync(new URL('../supabase/migrations/20261125090000_smart_clinic.sql', import.meta.url), 'utf8');
 const prescriptionMigration = readFileSync(new URL('../supabase/migrations/20261212151613_phc_consultation_prescription.sql', import.meta.url), 'utf8');
 const categoriesMigration = readFileSync(new URL('../supabase/migrations/20261213090342_phc_prescription_categories.sql', import.meta.url), 'utf8');
+const tinctureMigration = readFileSync(new URL('../supabase/migrations/20261213101336_phc_mother_tincture_quantity.sql', import.meta.url), 'utf8');
 const sessionMigration = readFileSync(new URL('../supabase/migrations/20261212153657_phc_consultation_sessions.sql', import.meta.url), 'utf8');
 const kentMigration = readFileSync(new URL('../supabase/migrations/20261128162701_phc_private_kent_account_index.sql', import.meta.url), 'utf8');
 const doctor = '11111111-1111-4111-8111-111111111111';
@@ -94,9 +95,12 @@ test('consultation database enforces authorization, consent, version and review 
     await db.exec('RESET ROLE');
     await db.exec(sessionMigration);
     await db.exec(categoriesMigration);
+    await db.exec(tinctureMigration);
+    const tincture = {name:'Synthetic tincture', category:'mother-tincture', potency:'', days:3,
+      directions:'Synthetic directions', quantity_ml:30};
     const categorized = [...prescription, ...[
       ['biochemical-salts','Test potency'], ['cosmetics',''], ['herbal-products','']
-    ].map(([category,potency]) => ({name:'Synthetic ' + category, category, potency, days:2, directions:''}))];
+    ].map(([category,potency]) => ({name:'Synthetic ' + category, category, potency, days:2, directions:''})), tincture];
     const session = {transcript: 'Synthetic original transcript',
       rubrics:[{label:'Head → Synthetic example',source:'Test',pageLabel:'Page 1'}]};
     const saveSession = async version => (await db.query(
@@ -113,6 +117,10 @@ test('consultation database enforces authorization, consent, version and review 
     await assert.rejects(savePrescription(4, [{...prescription[0], category:'unknown'}]), {code:'22023'});
     await assert.rejects(savePrescription(4, [{...prescription[0], category:'biochemical-salts', potency:''}]), {code:'22023'});
     await assert.rejects(savePrescription(4, [{...prescription[0], category:null}]), {code:'22023'});
+    for (const amount of [undefined, '30', 20, null]) {
+      await assert.rejects(savePrescription(4, [{...tincture, quantity_ml:amount}]), {code:'22023'});
+    }
+    await assert.rejects(savePrescription(4, [{...prescription[0], quantity_ml:30}]), {code:'22023'});
     await assert.rejects(saveSession(4), {code:'22023'});
     assert.deepEqual((await previous(followUpVisit)).recordings, []);
     assert.equal((await previous(followUpVisit)).version, 4);
