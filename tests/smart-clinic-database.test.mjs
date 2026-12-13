@@ -5,6 +5,7 @@ import {PGlite} from '@electric-sql/pglite';
 
 const migration = readFileSync(new URL('../supabase/migrations/20261125090000_smart_clinic.sql', import.meta.url), 'utf8');
 const prescriptionMigration = readFileSync(new URL('../supabase/migrations/20261212151613_phc_consultation_prescription.sql', import.meta.url), 'utf8');
+const categoriesMigration = readFileSync(new URL('../supabase/migrations/20261213090342_phc_prescription_categories.sql', import.meta.url), 'utf8');
 const sessionMigration = readFileSync(new URL('../supabase/migrations/20261212153657_phc_consultation_sessions.sql', import.meta.url), 'utf8');
 const kentMigration = readFileSync(new URL('../supabase/migrations/20261128162701_phc_private_kent_account_index.sql', import.meta.url), 'utf8');
 const doctor = '11111111-1111-4111-8111-111111111111';
@@ -92,18 +93,26 @@ test('consultation database enforces authorization, consent, version and review 
     await assert.rejects(savePrescription(3, []), {code: '40001'});
     await db.exec('RESET ROLE');
     await db.exec(sessionMigration);
+    await db.exec(categoriesMigration);
+    const categorized = [...prescription, ...[
+      ['biochemical-salts','Test potency'], ['cosmetics',''], ['herbal-products','']
+    ].map(([category,potency]) => ({name:'Synthetic ' + category, category, potency, days:2, directions:''}))];
     const session = {transcript: 'Synthetic original transcript',
       rubrics:[{label:'Head → Synthetic example',source:'Test',pageLabel:'Page 1'}]};
     const saveSession = async version => (await db.query(
       'SELECT * FROM public.phc_save_consultation_session($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [doctor,visit,version,'Synthetic history','','Synthetic follow-up',true,true,
-        JSON.stringify(prescription),followUpOn,JSON.stringify(session),audioId]
+        JSON.stringify(categorized),followUpOn,JSON.stringify(session),audioId]
     )).rows[0];
     const previous = async id => (await db.query('SELECT public.phc_previous_consultation($1) AS document',[id])).rows[0].document;
     await db.exec('SET ROLE authenticated');
+    await assert.rejects(savePrescription(4, categorized), {code:'42501'});
     await assert.rejects(saveSession(4), {code:'42501'});
     await assert.rejects(previous(followUpVisit), {code:'42501'});
     await db.exec('SET ROLE service_role');
+    await assert.rejects(savePrescription(4, [{...prescription[0], category:'unknown'}]), {code:'22023'});
+    await assert.rejects(savePrescription(4, [{...prescription[0], category:'biochemical-salts', potency:''}]), {code:'22023'});
+    await assert.rejects(savePrescription(4, [{...prescription[0], category:null}]), {code:'22023'});
     await assert.rejects(saveSession(4), {code:'22023'});
     assert.deepEqual((await previous(followUpVisit)).recordings, []);
     assert.equal((await previous(followUpVisit)).version, 4);
@@ -114,7 +123,7 @@ test('consultation database enforces authorization, consent, version and review 
     assert.deepEqual(savedSession.session_details, session);
     assert.deepEqual(savedSession.recordings, [audioId]);
     assert.equal((await previous(followUpVisit)).visit_id, visit);
-    assert.deepEqual((await previous(followUpVisit)).prescription, prescription);
+    assert.deepEqual((await previous(followUpVisit)).prescription, categorized);
     assert.equal(await previous(unrelatedVisit), null);
     assert.equal(await previous(visit), null);
     await db.exec('RESET ROLE');
@@ -127,7 +136,7 @@ test('consultation database enforces authorization, consent, version and review 
       );
       assert.equal(record.version, 5);
       assert.ok(record.consent_at && record.reviewed_at);
-      assert.deepEqual(record.prescription, prescription);
+      assert.deepEqual(record.prescription, categorized);
       assert.equal(record.follow_up_on.toISOString().slice(0, 10), followUpOn);
       assert.deepEqual(record.session_details, session);
       assert.deepEqual(record.recordings, [audioId]);

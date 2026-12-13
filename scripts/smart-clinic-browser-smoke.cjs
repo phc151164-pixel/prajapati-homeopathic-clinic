@@ -632,12 +632,33 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
     await page.getByLabel('Medicine name',{exact:true}).last().fill('Manual test');
     await page.getByRole('button',{name:'Remove medicine',exact:true}).last().click();
+    const productCategory = page.getByLabel('Product category',{exact:true});
+    assert.deepEqual(await productCategory.locator('option').allTextContents(),
+      ['Medicine','Biochemical Salts','Cosmetics','Herbal Products']);
+    const products = [
+      {category:'biochemical-salts',label:'Biochemical Salts',name:'Synthetic salt',potency:'Test salt potency',days:2,directions:''},
+      {category:'cosmetics',label:'Cosmetics',name:'Synthetic cosmetic',potency:'',days:2,directions:''},
+      {category:'herbal-products',label:'Herbal Products',name:'Synthetic herbal product',potency:'',days:2,directions:''}
+    ];
+    for (const {category,label,name,potency,days} of products) {
+      await productCategory.selectOption(category);
+      assert.equal(await medicinePicker.isVisible(),false);
+      await page.getByRole('button',{name:'Add product',exact:true}).click();
+      const row = page.getByRole('group',{name:label,exact:true});
+      await row.getByLabel('Product name',{exact:true}).fill(name);
+      if (potency) await row.getByLabel('Potency',{exact:true}).fill(potency);
+      else assert.equal(await row.getByLabel('Strength (optional)',{exact:true}).getAttribute('required'),null);
+      await row.getByLabel('Duration (days)',{exact:true}).fill(String(days));
+    }
     await page.getByLabel('Follow-up date',{exact:true}).fill('2026-12-18');
     await page.getByLabel('Clinician follow-up plan').fill('Synthetic follow-up note');
     await page.locator('#editorSave').click();
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.equal(document.reviewed_at,null);
-    assert.deepEqual(document.prescription,[{name:'Synthetic catalog medicine',potency:'Test potency',days:3,directions:'Synthetic directions'}]);
+    assert.deepEqual(document.prescription,[
+      {name:'Synthetic catalog medicine',potency:'Test potency',days:3,directions:'Synthetic directions'},
+      ...products.map(({category,name,potency,days,directions}) => ({category,name,potency,days,directions}))
+    ]);
     assert.equal(document.follow_up_on,'2026-12-18');
     assert.deepEqual(document.recordings,[recordingId]);
     assert.match(document.session_details.transcript,/ghutne mein dard/);
@@ -655,8 +676,12 @@ const srv = http.createServer(async (req,res) => {
     await prior.getByText(/ghutne mein dard/).first().waitFor();
     await prior.getByText(/Synthetic catalog medicine · Test potency · 3 days/).waitFor();
     assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Synthetic catalog medicine');
-    assert.equal(await page.getByLabel('Potency',{exact:true}).inputValue(),'Test potency');
-    assert.equal(await page.getByLabel('Duration (days)',{exact:true}).inputValue(),'3');
+    const medicineRow = page.getByRole('group',{name:'Medicine',exact:true});
+    assert.equal(await medicineRow.getByLabel('Potency',{exact:true}).inputValue(),'Test potency');
+    assert.equal(await medicineRow.getByLabel('Duration (days)',{exact:true}).inputValue(),'3');
+    for (const {label,name} of products) {
+      assert.equal(await page.getByRole('group',{name:label,exact:true}).getByLabel('Product name').inputValue(),name);
+    }
     assert.equal(await page.getByLabel('Follow-up date',{exact:true}).inputValue(),'2026-12-18');
     assert.equal(await page.getByRole('button',{name:'Print saved prescription',exact:true}).count(),0);
     await page.getByLabel('Review status').selectOption('yes');
@@ -672,6 +697,9 @@ const srv = http.createServer(async (req,res) => {
     await page.emulateMedia({media:'print'});
     const rxPrint = page.locator('#phc-case-print');
     await rxPrint.getByText('Synthetic catalog medicine',{exact:true}).waitFor();
+    for (const {label,name} of products) {
+      await rxPrint.getByRole('row').filter({hasText:name}).getByText(label,{exact:true}).waitFor();
+    }
     const letterhead = rxPrint.locator('.phc-prescription-letterhead');
     await letterhead.getByText('Dr. Umesh Prajapati',{exact:true}).waitFor();
     await letterhead.getByRole('heading',{name:'Prajapati Homeopathic Clinic',exact:true}).waitFor();

@@ -10,6 +10,7 @@ const sourceRubrics = require('../../docs/source-verified-rubrics.json');
 const rubricIds = new Set([repertory, boericke, ...sourceRubrics].flatMap(index => index.rubrics.map(rubric => rubric.id)));
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const consultationFields = ['history', 'observations', 'follow_up'];
+const prescriptionCategories = new Set(['medicine','biochemical-salts','cosmetics','herbal-products']);
 const audioBucket = 'phc-consultation-audio';
 const storageRoute = '/storage/v1';
 const audioTypes = new Set(['audio/webm','audio/mp4','audio/ogg','audio/wav','audio/mpeg','audio/aac','audio/x-m4a','audio/x-wav']);
@@ -50,7 +51,9 @@ function validFollowUp(date) {
 function validPrescription(rows) {
   return Array.isArray(rows) && rows.length <= 12 && rows.every(row =>
     [row?.name, row?.potency, row?.directions].every(value => typeof value === 'string' && !/[\u0000-\u001f\u007f]/u.test(value)) &&
-    row.name.trim() && row.name.length <= 150 && row.potency.trim() && row.potency.length <= 32 &&
+    (row.category === undefined || prescriptionCategories.has(row.category)) &&
+    row.name.trim() && row.name.length <= 150 && row.potency.length <= 32 &&
+    (row.category === 'cosmetics' || row.category === 'herbal-products' || row.potency.trim()) &&
     row.directions.length <= 180 && Number.isInteger(row.days) && row.days >= 1 && row.days <= 3650);
 }
 
@@ -208,10 +211,10 @@ exports.handler = async event => {
       }
       if (structured) {
         if (!validPrescription(body.prescription) || !validFollowUp(body.follow_up_on)) {
-          return json(400, {error: 'Enter a medicine, potency and whole number of days for each row. Check the follow-up date.'});
+          return json(400, {error: 'Check the follow-up date and each item name, category and duration. Medicine and biochemical salts require a potency.'});
         }
-        details.p_prescription = body.prescription.map(({name, potency, days, directions}) =>
-          ({name: name.trim(), potency: potency.trim(), days, directions: directions.trim()}));
+        details.p_prescription = body.prescription.map(({name, potency, days, directions, category}) =>
+          ({name: name.trim(), potency: potency.trim(), days, directions: directions.trim(), ...(category ? {category} : {})}));
         details.p_follow_up_on = body.follow_up_on;
       }
       if (!consultationFields.some(field => body[field].trim()) && !details.p_session?.transcript &&

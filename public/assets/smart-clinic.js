@@ -1088,6 +1088,12 @@
       allowsUpload: () => scope() === 'upload' || fullAudioConsent()};
   }
 
+  const prescriptionCategories = new Map([
+    ['medicine', 'Medicine'], ['biochemical-salts', 'Biochemical Salts'],
+    ['cosmetics', 'Cosmetics'], ['herbal-products', 'Herbal Products']
+  ]);
+  const requiresPotency = category => category !== 'cosmetics' && category !== 'herbal-products';
+
   function prescriptionEditor(saved, visit, ui) {
     const panel = node('details');
     panel.className = 'phc-prescription';
@@ -1097,13 +1103,19 @@
     const date = ui.field('follow_up_on', 'Follow-up date', 'date', saved?.follow_up_on);
     date.querySelector('input').min = '2000-01-01';
     date.querySelector('input').max = '2100-12-31';
+    const categoryField = ui.field('', 'Product category', 'select', 'medicine', [...prescriptionCategories]);
+    const categoryPicker = categoryField.querySelector('select');
+    categoryPicker.removeAttribute('name');
+    categoryPicker.setAttribute('aria-label', 'Product category');
     const choices = node('select');
     choices.setAttribute('aria-label', 'Select medicine');
     const otherMedicine = '__other__';
     const status = node('p');
     status.setAttribute('role', 'status');
     const pick = action('Add selected medicine', () => {
-      if (choices.value) addRow({name: choices.value === otherMedicine ? '' : choices.value})?.focus();
+      const category = categoryPicker.value;
+      const name = category === 'medicine' && choices.value !== otherMedicine ? choices.value : '';
+      addRow({name, category})?.focus();
     });
     const potencies = node('datalist');
     potencies.id = 'phc-potency-options';
@@ -1111,35 +1123,41 @@
       potencies.append(new Option(value, value));
     }
     function syncButtons() {
-      pick.disabled = !choices.value || controls.size >= 12;
+      const medicine = categoryPicker.value === 'medicine';
+      choices.hidden = status.hidden = !medicine;
+      pick.textContent = medicine ? 'Add selected medicine' : 'Add product';
+      pick.disabled = (medicine && !choices.value) || controls.size >= 12;
     }
     function addRow(entry = {}) {
       if (controls.size >= 12) return;
+      const category = entry.category || 'medicine';
+      const medicine = category === 'medicine';
       const row = node('fieldset');
       row.className = 'phc-prescription-row';
-      const name = ui.field('', 'Medicine name', 'text', entry.name);
-      const potency = ui.field('', 'Potency', 'text', entry.potency);
+      const name = ui.field('', medicine ? 'Medicine name' : 'Product name', 'text', entry.name);
+      const potency = ui.field('', requiresPotency(category) ? 'Potency' : 'Strength (optional)', 'text', entry.potency);
       const days = ui.field('', 'Duration (days)', 'number', entry.days);
       const directions = ui.field('', 'Directions (optional)', 'text', entry.directions);
       const inputs = [name, potency, days, directions].map(label => label.querySelector('input'));
       const [nameInput, potencyInput, daysInput, directionsInput] = inputs;
       for (const input of inputs) input.removeAttribute('name');
-      for (const input of inputs.slice(0, 3)) input.required = true;
+      nameInput.required = daysInput.required = true;
       nameInput.maxLength = 150;
       potencyInput.maxLength = 32;
-      potencyInput.setAttribute('list', potencies.id);
+      potencyInput.required = requiresPotency(category);
+      if (potencyInput.required) potencyInput.setAttribute('list', potencies.id);
       daysInput.min = '1';
       daysInput.max = '3650';
       daysInput.step = '1';
       directionsInput.maxLength = 180;
-      const remove = action('Remove medicine', () => {
+      const remove = action(medicine ? 'Remove medicine' : 'Remove product', () => {
         controls.delete(row);
         row.remove();
         syncButtons();
-        choices.focus();
+        (choices.hidden ? categoryPicker : choices).focus();
       });
-      row.append(node('legend', 'Prescription item'), name, potency, days, directions, remove);
-      controls.set(row, inputs);
+      row.append(node('legend', prescriptionCategories.get(category)), name, potency, days, directions, remove);
+      controls.set(row, {category, nameInput, potencyInput, daysInput, directionsInput});
       rows.append(row);
       syncButtons();
       return nameInput;
@@ -1155,10 +1173,11 @@
         : 'Confirm rubrics with verified grades to see chart entries, or choose Other medicine.';
       syncButtons();
     }
+    categoryPicker.addEventListener('change', syncButtons);
     choices.addEventListener('change', syncButtons);
     for (const entry of saved?.prescription || []) addRow(entry);
     updateChoices();
-    panel.append(node('summary', 'Prescription and follow-up'), choices,
+    panel.append(node('summary', 'Prescription and follow-up'), categoryField, choices,
       pick, status, potencies, rows, date);
 
     if (saved?.prescription?.length && saved.reviewed_at) {
@@ -1197,9 +1216,14 @@
         const header = table.createTHead().insertRow();
         for (const label of ['Medicine', 'Potency', 'Days', 'Directions']) header.append(node('th', label));
         const body = table.createTBody();
-        for (const {name, potency, days, directions} of saved.prescription) {
+        for (const {name, potency, days, directions, category} of saved.prescription) {
           const row = body.insertRow();
-          for (const value of [name, potency, days, directions || '—']) row.insertCell().textContent = value;
+          const item = row.insertCell();
+          item.append(node('span', name));
+          if (category && category !== 'medicine') {
+            item.append(node('br'), node('small', prescriptionCategories.get(category)));
+          }
+          for (const value of [potency || '—', days, directions || '—']) row.insertCell().textContent = value;
         }
         output.append(table);
         if (saved.follow_up_on) {
@@ -1223,8 +1247,11 @@
         window.print();
       }));
     }
-    return {panel, updateChoices, values: () => Array.from(controls.values(), ([name, potency, days, directions]) => ({
-      name: name.value.trim(), potency: potency.value.trim(), days: days.valueAsNumber, directions: directions.value.trim()
+    return {panel, updateChoices, values: () => Array.from(controls.values(), ({
+      category, nameInput, potencyInput, daysInput, directionsInput
+    }) => ({
+      name: nameInput.value.trim(), potency: potencyInput.value.trim(), days: daysInput.valueAsNumber,
+      directions: directionsInput.value.trim(), ...(category === 'medicine' ? {} : {category})
     }))};
   }
 
@@ -1239,8 +1266,9 @@
       }
       if (prescription.length) {
         const list = node('ul');
-        for (const {name, potency, days, directions} of prescription) {
-          list.append(node('li', [name, potency, days + ' days', directions].filter(Boolean).join(' · ')));
+        for (const {name, potency, days, directions, category} of prescription) {
+          const type = category !== 'medicine' && prescriptionCategories.get(category);
+          list.append(node('li', [name, potency, days + ' days', directions, type].filter(Boolean).join(' · ')));
         }
         box.append(node('h4', 'Previous prescription'), list);
       }
@@ -1806,7 +1834,9 @@
         const file = getAudio();
         const keepAudio = consent.allowsStorage();
         const items = prescription.values();
-        if (items.some(item => !item.name || !item.potency)) throw Error('Enter a medicine name and potency on each prescription row.');
+        if (items.some(item => !item.name || requiresPotency(item.category) && !item.potency)) {
+          throw Error('Enter a name for each item and a potency for medicine or biochemical salts.');
+        }
         if (keepAudio && file && (pendingAudio?.file !== file || !pendingAudio.uploaded)) {
           const mime = file.type.split(';')[0];
           if (pendingAudio?.file !== file) {
