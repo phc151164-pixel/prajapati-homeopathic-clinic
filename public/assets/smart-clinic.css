@@ -218,6 +218,18 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
 }
 .phc-prescription-row label { margin: 0; }
 .phc-prescription-row > :is(label:first-of-type, label:last-of-type, button) { grid-column: 1 / -1; }
+.phc-prescription-timings {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .85rem;
+  margin: 0;
+  padding: .3rem .5rem .5rem;
+  border: 1px solid var(--line);
+}
+.phc-prescription-timings label { display: flex; align-items: center; gap: .3rem; min-height: 28px; }
+.phc-prescription-timings input { width: auto; min-height: 0; margin: 0; }
 @media print {
   @page phc-prescription-page { size: A4; margin: 0; }
   body:has(#phc-case-print) { overflow: visible !important; background: white; color: black; }

@@ -636,18 +636,40 @@ const srv = http.createServer(async (req,res) => {
     assert.deepEqual(await productCategory.locator('option').allTextContents(),
       ['Medicine','Biochemical Salts','Cosmetics','Herbal Products']);
     const products = [
-      {category:'biochemical-salts',label:'Biochemical Salts',name:'Synthetic salt',potency:'Test salt potency',days:2,directions:''},
+      {category:'biochemical-salts',label:'Biochemical Salts',name:'Calcarea Fluorica',potency:'3X',days:2,
+        times:['Morning','Night'],note:'Synthetic note — preserved',directions:'Morning, Night — Synthetic note — preserved'},
+      {category:'biochemical-salts',label:'Biochemical Salts',name:'BC 28',potency:'24X',days:2,
+        times:['Afternoon','Evening'],directions:'Afternoon, Evening'},
       {category:'cosmetics',label:'Cosmetics',name:'Synthetic cosmetic',potency:'',days:2,directions:''},
       {category:'herbal-products',label:'Herbal Products',name:'Synthetic herbal product',potency:'',days:2,directions:''}
     ];
-    for (const {category,label,name,potency,days} of products) {
+    const biochemicalPicker = page.getByLabel('Select biochemical salt or Bio-Combination',{exact:true});
+    for (const {category,label,name,potency,days,times,note} of products) {
       await productCategory.selectOption(category);
       assert.equal(await medicinePicker.isVisible(),false);
+      if (times) {
+        assert.equal(await biochemicalPicker.locator('optgroup[label="Tissue Salts"] option').count(),12);
+        assert.deepEqual(await biochemicalPicker.locator('optgroup[label="Bio-Combinations"] option').allTextContents(),
+          Array.from({length:28}, (_,index) => 'BC ' + (index + 1)));
+        assert.equal(await biochemicalPicker.locator('option').last().textContent(),'Other product');
+        await biochemicalPicker.selectOption(name);
+      }
       await page.getByRole('button',{name:'Add product',exact:true}).click();
-      const row = page.getByRole('group',{name:label,exact:true});
-      await row.getByLabel('Product name',{exact:true}).fill(name);
-      if (potency) await row.getByLabel('Potency',{exact:true}).fill(potency);
-      else assert.equal(await row.getByLabel('Strength (optional)',{exact:true}).getAttribute('required'),null);
+      const row = page.getByRole('group',{name:label,exact:true}).last();
+      if (times) {
+        assert.equal(await row.getByLabel('Product name',{exact:true}).inputValue(),name);
+        const strength = row.getByLabel('Potency',{exact:true});
+        assert.equal(await strength.inputValue(),'');
+        const presets = await strength.evaluate(input => Array.from(input.list.options, option => option.value));
+        assert.deepEqual(presets,['1X','3X','6X','12X','24X']);
+        await strength.fill(potency);
+        assert.equal(await row.getByRole('checkbox',{checked:true}).count(),0);
+        for (const time of times) await row.getByRole('checkbox',{name:time,exact:true}).check();
+        if (note) await row.getByLabel('Directions (optional)').fill(note);
+      } else {
+        await row.getByLabel('Product name',{exact:true}).fill(name);
+      }
+      if (!potency) assert.equal(await row.getByLabel('Strength (optional)',{exact:true}).getAttribute('required'),null);
       await row.getByLabel('Duration (days)',{exact:true}).fill(String(days));
     }
     await page.getByLabel('Follow-up date',{exact:true}).fill('2026-12-18');
@@ -679,8 +701,14 @@ const srv = http.createServer(async (req,res) => {
     const medicineRow = page.getByRole('group',{name:'Medicine',exact:true});
     assert.equal(await medicineRow.getByLabel('Potency',{exact:true}).inputValue(),'Test potency');
     assert.equal(await medicineRow.getByLabel('Duration (days)',{exact:true}).inputValue(),'3');
-    for (const {label,name} of products) {
-      assert.equal(await page.getByRole('group',{name:label,exact:true}).getByLabel('Product name').inputValue(),name);
+    for (const [index,{label,name,times,note}] of products.entries()) {
+      const row = page.getByRole('group',{name:label,exact:true}).nth(times ? index : 0);
+      assert.equal(await row.getByLabel('Product name').inputValue(),name);
+      if (times) {
+        assert.equal(await row.getByRole('checkbox',{checked:true}).count(),times.length);
+        for (const time of times) assert.equal(await row.getByRole('checkbox',{name:time,exact:true}).isChecked(),true);
+        assert.equal(await row.getByLabel('Directions (optional)').inputValue(),note || '');
+      }
     }
     assert.equal(await page.getByLabel('Follow-up date',{exact:true}).inputValue(),'2026-12-18');
     assert.equal(await page.getByRole('button',{name:'Print saved prescription',exact:true}).count(),0);
@@ -697,8 +725,10 @@ const srv = http.createServer(async (req,res) => {
     await page.emulateMedia({media:'print'});
     const rxPrint = page.locator('#phc-case-print');
     await rxPrint.getByText('Synthetic catalog medicine',{exact:true}).waitFor();
-    for (const {label,name} of products) {
-      await rxPrint.getByRole('row').filter({hasText:name}).getByText(label,{exact:true}).waitFor();
+    for (const {label,name,directions} of products) {
+      const row = rxPrint.getByRole('row').filter({hasText:name});
+      await row.getByText(label,{exact:true}).waitFor();
+      if (directions) await row.getByText(directions,{exact:true}).waitFor();
     }
     const letterhead = rxPrint.locator('.phc-prescription-letterhead');
     await letterhead.getByText('Dr. Umesh Prajapati',{exact:true}).waitFor();

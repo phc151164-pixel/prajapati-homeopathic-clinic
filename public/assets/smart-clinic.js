@@ -1093,6 +1093,43 @@
     ['cosmetics', 'Cosmetics'], ['herbal-products', 'Herbal Products']
   ]);
   const requiresPotency = category => category !== 'cosmetics' && category !== 'herbal-products';
+  const tissueSalts = [
+    ['Calcarea Fluorica', 'CF'], ['Calcarea Phosphorica', 'CP'], ['Calcarea Sulphurica', 'CS'],
+    ['Ferrum Phosphoricum', 'FP'], ['Kali Muriaticum', 'KM'], ['Kali Phosphoricum', 'KP'],
+    ['Kali Sulphuricum', 'KS'], ['Magnesia Phosphorica', 'MP'], ['Natrum Muriaticum', 'NM'],
+    ['Natrum Phosphoricum', 'NP'], ['Natrum Sulphuricum', 'NS'], ['Silicea', 'Sil']
+  ];
+  const directionTimes = ['Morning', 'Afternoon', 'Evening', 'Night'];
+
+  function prescriptionTimings(directions) {
+    const box = node('fieldset');
+    box.className = 'phc-prescription-timings';
+    box.append(node('legend', 'Timing (optional)'));
+    const [schedule, ...notes] = directions.value.split(' — ');
+    const stored = schedule.split(', ');
+    const recognized = stored.every(time => directionTimes.includes(time));
+    if (recognized) directions.value = notes.join(' — ');
+    const inputs = directionTimes.map(time => {
+      const input = node('input');
+      input.type = 'checkbox';
+      input.value = time;
+      input.checked = recognized && stored.includes(time);
+      const label = node('label');
+      label.append(input, node('span', time));
+      box.append(label);
+      return input;
+    });
+    const value = () => [inputs.filter(input => input.checked).map(input => input.value).join(', '),
+      directions.value.trim()].filter(Boolean).join(' — ');
+    function validate() {
+      directions.setCustomValidity(value().length > directions.maxLength ?
+        'Shorten the directions to fit within 180 characters including timing.' : '');
+    }
+    box.addEventListener('change', validate);
+    directions.addEventListener('input', validate);
+    validate();
+    return {box, value};
+  }
 
   function prescriptionEditor(saved, visit, ui) {
     const panel = node('details');
@@ -1110,23 +1147,39 @@
     const choices = node('select');
     choices.setAttribute('aria-label', 'Select medicine');
     const otherMedicine = '__other__';
+    const biochemic = node('select');
+    biochemic.setAttribute('aria-label', 'Select biochemical salt or Bio-Combination');
+    const salts = node('optgroup');
+    salts.label = 'Tissue Salts';
+    for (const [name, code] of tissueSalts) salts.append(new Option(name + ' (' + code + ')', name));
+    const combinations = node('optgroup');
+    combinations.label = 'Bio-Combinations';
+    for (let no = 1; no <= 28; no++) combinations.append(new Option('BC ' + no, 'BC ' + no));
+    biochemic.append(new Option('Select salt or Bio-Combination', ''), salts, combinations,
+      new Option('Other product', otherMedicine));
     const status = node('p');
     status.setAttribute('role', 'status');
+    const activePicker = () => categoryPicker.value === 'medicine' ? choices :
+      categoryPicker.value === 'biochemical-salts' ? biochemic : null;
     const pick = action('Add selected medicine', () => {
       const category = categoryPicker.value;
-      const name = category === 'medicine' && choices.value !== otherMedicine ? choices.value : '';
-      addRow({name, category})?.focus();
+      const name = activePicker()?.value;
+      addRow({name: name === otherMedicine ? '' : name, category})?.focus();
     });
     const potencies = node('datalist');
     potencies.id = 'phc-potency-options';
     for (const value of ['Q', '6X', '12X', '6C', '30C', '200C', '1M', 'LM1']) {
       potencies.append(new Option(value, value));
     }
+    const biochemicPotencies = node('datalist');
+    biochemicPotencies.id = 'phc-biochemic-potencies';
+    for (const value of ['1X', '3X', '6X', '12X', '24X']) biochemicPotencies.append(new Option(value, value));
     function syncButtons() {
-      const medicine = categoryPicker.value === 'medicine';
-      choices.hidden = status.hidden = !medicine;
-      pick.textContent = medicine ? 'Add selected medicine' : 'Add product';
-      pick.disabled = (medicine && !choices.value) || controls.size >= 12;
+      const active = activePicker();
+      choices.hidden = status.hidden = active !== choices;
+      biochemic.hidden = active !== biochemic;
+      pick.textContent = active === choices ? 'Add selected medicine' : 'Add product';
+      pick.disabled = Boolean(active && !active.value) || controls.size >= 12;
     }
     function addRow(entry = {}) {
       if (controls.size >= 12) return;
@@ -1145,19 +1198,24 @@
       nameInput.maxLength = 150;
       potencyInput.maxLength = 32;
       potencyInput.required = requiresPotency(category);
-      if (potencyInput.required) potencyInput.setAttribute('list', potencies.id);
+      if (potencyInput.required) {
+        potencyInput.setAttribute('list', category === 'biochemical-salts' ? biochemicPotencies.id : potencies.id);
+      }
       daysInput.min = '1';
       daysInput.max = '3650';
       daysInput.step = '1';
       directionsInput.maxLength = 180;
+      const timing = category === 'biochemical-salts' ? prescriptionTimings(directionsInput) : null;
       const remove = action(medicine ? 'Remove medicine' : 'Remove product', () => {
         controls.delete(row);
         row.remove();
         syncButtons();
-        (choices.hidden ? categoryPicker : choices).focus();
+        (activePicker() || categoryPicker).focus();
       });
-      row.append(node('legend', prescriptionCategories.get(category)), name, potency, days, directions, remove);
-      controls.set(row, {category, nameInput, potencyInput, daysInput, directionsInput});
+      row.append(node('legend', prescriptionCategories.get(category)), name, potency, days);
+      if (timing) row.append(timing.box);
+      row.append(directions, remove);
+      controls.set(row, {category, nameInput, potencyInput, daysInput, directionsInput, timing});
       rows.append(row);
       syncButtons();
       return nameInput;
@@ -1175,10 +1233,11 @@
     }
     categoryPicker.addEventListener('change', syncButtons);
     choices.addEventListener('change', syncButtons);
+    biochemic.addEventListener('change', syncButtons);
     for (const entry of saved?.prescription || []) addRow(entry);
     updateChoices();
-    panel.append(node('summary', 'Prescription and follow-up'), categoryField, choices,
-      pick, status, potencies, rows, date);
+    panel.append(node('summary', 'Prescription and follow-up'), categoryField, choices, biochemic,
+      pick, status, potencies, biochemicPotencies, rows, date);
 
     if (saved?.prescription?.length && saved.reviewed_at) {
       panel.append(action('Print saved prescription', async () => {
@@ -1248,10 +1307,10 @@
       }));
     }
     return {panel, updateChoices, values: () => Array.from(controls.values(), ({
-      category, nameInput, potencyInput, daysInput, directionsInput
+      category, nameInput, potencyInput, daysInput, directionsInput, timing
     }) => ({
       name: nameInput.value.trim(), potency: potencyInput.value.trim(), days: daysInput.valueAsNumber,
-      directions: directionsInput.value.trim(), ...(category === 'medicine' ? {} : {category})
+      directions: timing ? timing.value() : directionsInput.value.trim(), ...(category === 'medicine' ? {} : {category})
     }))};
   }
 
