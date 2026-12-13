@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const deploy = require('../netlify/lib/deploy-context.cjs');
 deploy.context = 'dev';
 const {handler, enabled} = require('../netlify/handlers/smart-clinic.cjs');
-const {draftChart, medicineSections} = require('../public/assets/smart-clinic.js');
+const {draftChart, medicineSections, historyWithHeadings, historyWithoutEmptyHeadings,
+  reportedHistoryDraft, mergeReportedHistory} = require('../public/assets/smart-clinic.js');
 const doctor = '11111111-1111-4111-8111-111111111111';
 const visit = '22222222-2222-4222-8222-222222222222';
 const origin = 'https://phc-preview.example';
@@ -21,6 +22,22 @@ test('case sheet recognizes explicit headings and preserves unclassified wording
   assert.equal(draftChart('मुख्य शिकायत: Synthetic sample\nDuration: 2 days\nUnclassified text'),
     'Chief complaint: Synthetic sample\nDuration: 2 days\nUnclassified text');
   assert.equal(draftChart('Follow-up: keep wording unchanged'), 'Follow-up: keep wording unchanged');
+});
+
+test('patient history starts with spaced headings and saves only populated sections', () => {
+  const blank = historyWithHeadings('');
+  assert.equal(blank.split('\n\n').length, 11);
+  assert.match(blank, /^Chief complaint:\n\nDuration:\n\nPatient history:/u);
+  assert.match(blank, /Current medicines and allergies:$/u);
+  assert.equal(historyWithoutEmptyHeadings(blank), '');
+
+  const existing = 'Prior synthetic notes\n\nsleep, appetite and thirst:\n  Existing observation';
+  const filled = historyWithHeadings(existing);
+  assert.equal(historyWithHeadings(filled), filled);
+  assert.equal(historyWithoutEmptyHeadings(filled), existing);
+  const history = mergeReportedHistory(filled, reportedHistoryDraft('Patient: My sleep is interrupted.'), 3000).text;
+  assert.match(history, /sleep, appetite and thirst:\n  Existing observation\n  My sleep is interrupted\./u);
+  assert.equal((history.match(/sleep, appetite and thirst:/giu) || []).length, 1);
 });
 
 

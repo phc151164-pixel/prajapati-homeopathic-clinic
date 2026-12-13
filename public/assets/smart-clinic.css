@@ -174,11 +174,6 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
   background: #fff;
 }
 .phc-consultation-consent legend { padding: 0 .25rem; font-weight: 700; }
-.phc-consultation-consent > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: .35rem .75rem;
-}
 .phc-consultation-consent label {
   display: flex;
   align-items: center;
@@ -189,6 +184,14 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
   cursor: pointer;
 }
 .phc-consultation-consent input { flex: 0 0 auto; width: auto; min-height: 0; margin: 0; }
+.phc-consultation-shortcuts {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: .6rem;
+}
+.phc-consultation-shortcuts :is(pre, dd) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .phc-consultation-panel audio { display: block; width: 100%; }
 .phc-consultation-panel pre,
 .phc-consultation-panel dd,

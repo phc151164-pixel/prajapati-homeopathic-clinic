@@ -32,7 +32,7 @@ function modal(title,fields,save,{workspace=false,beforeClose=null}={}){
  message('',false,'editorMessage');
  editorSave=save;
  editorBeforeClose=beforeClose;
- $('editorSave').textContent=workspace?'Save consultation':'Save changes';
+ $('editorSave').textContent=workspace?'Save reviewed consultation':'Save changes';
  editor.showModal();
 }
 const canCloseEditor=()=>!busy&&(!editorBeforeClose||editorBeforeClose());

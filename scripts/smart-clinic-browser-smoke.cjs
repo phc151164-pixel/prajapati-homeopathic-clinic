@@ -365,8 +365,9 @@ const srv = http.createServer(async (req,res) => {
     await page.getByLabel('Choose consultation audio').setInputFiles({name:'synthetic.wav',mimeType:'audio/wav',buffer:wave});
     const transcribeUpload = page.getByRole('button',{name:'Transcribe uploaded audio',exact:true});
     await transcribeUpload.click();
-    await page.getByText('Choose the patient consent option for uploaded audio.',{exact:true}).waitFor();
-    const combinedConsent = page.getByRole('radio',{name:'Case notes + recording or audio upload + on-device transcription + private visit storage',exact:true});
+    await page.getByText('Confirm patient consent before transcribing uploaded audio.',{exact:true}).waitFor();
+    const combinedConsent = page.getByRole('checkbox',{name:'Case notes + recording or audio upload + on-device transcription + private visit storage',exact:true});
+    assert.equal(await page.locator('.phc-consultation-consent label input').count(),1);
     await combinedConsent.check();
     await transcribeUpload.click();
     await page.getByText('Transcript ready. Review it before saving.',{exact:true}).waitFor();
@@ -384,33 +385,26 @@ const srv = http.createServer(async (req,res) => {
     await nav('Patient records');
     await page.getByRole('button',{name:'Open profile',exact:true}).click();
     await page.getByRole('button',{name:'Consultation document'}).click();
-    await page.getByRole('button', {name: 'Insert case-sheet headings'}).click();
     const historyField = page.getByLabel('Patient-reported history');
-    assert.match(await historyField.inputValue(), /Chief complaint:/);
-    await historyField.fill('Chief complaint: Synthetic note');
-    const insertClassical = page.getByRole('button', {name: 'Insert classical case-taking headings'});
-    await insertClassical.click();
-    await insertClassical.click();
     const formatted = await historyField.inputValue();
-    assert.match(formatted, /^Chief complaint: Synthetic note/);
+    assert.match(formatted, /^Chief complaint:\n\nDuration:\n\nPatient history:/);
     assert.match(formatted, /Aggravating and relieving factors:/);
     assert.equal(formatted.match(/Current medicines and allergies:/g).length, 1);
+    await historyField.fill(formatted.replace('Chief complaint:', 'Chief complaint: Synthetic note'));
+    for (const label of ['Insert case-sheet headings', 'Insert classical case-taking headings', 'Format labelled transcript',
+      'PHC case-review prompt', 'Clinician follow-up plan', 'Review status']) {
+      assert.equal(await page.locator('#editor').getByText(label,{exact:true}).count(),0);
+    }
+    assert.deepEqual(await page.locator('.phc-consultation-shortcuts > details > summary').allTextContents(),
+      ['Case record and PDF', 'Previous consultation for comparison']);
+    assert.equal(await page.getByText('Previous consultation for comparison',{exact:true}).locator('..').getAttribute('open'),null);
 
     assert.equal(await page.getByText('Search historical rubrics', {exact: true}).count(), 0);
     await page.getByText('Record audio for this session', {exact: true}).click();
     await page.getByRole('button', {name: 'Start recording'}).click();
-    await page.getByText('Choose a patient consent option that includes recording.').waitFor();
+    await page.getByText('Confirm patient consent before recording.').waitFor();
     assert.equal(await page.evaluate(() => phcTestMicrophoneStreams.length), 1);
-    const recordAndTranscribe = combinedConsent;
-    const recordOnly = page.getByRole('radio',{name:'Case notes + recording only',exact:true});
-    await recordOnly.check();
-    await page.getByRole('button', {name: 'Start recording'}).click();
-    await page.getByText(/Maximum 15 minutes per recording/).waitFor();
-    await recordAndTranscribe.check();
-    await page.getByRole('button', {name: 'Stop recording'}).click();
-    await page.locator('audio[src^="blob:"]').waitFor();
-    assert.equal(await page.getByLabel('Editable transcript preview').inputValue(), '');
-    await page.getByRole('button', {name: 'Delete recording'}).click();
+    await combinedConsent.check();
     await page.getByLabel('On-device transcription language').selectOption('en-IN');
     await page.getByRole('button', {name: 'Start recording'}).click();
     await page.getByText('Recording on this device.', {exact: false}).waitFor();
@@ -421,9 +415,9 @@ const srv = http.createServer(async (req,res) => {
     assert.match(await historyField.inputValue(), /Sleep, appetite and thirst: My sleep is poor/);
     await historyField.fill((await historyField.inputValue()).replace('My sleep is poor','My sleep is interrupted'));
     await page.evaluate(() => window.phcTestAddTranscript('My appetite is low.'));
-    await page.getByText(/Your edits are kept/).waitFor();
     assert.match(await historyField.inputValue(), /My sleep is interrupted/);
-    assert.doesNotMatch(await historyField.inputValue(), /My appetite is low/);
+    assert.match(await historyField.inputValue(), /My appetite is low/);
+    assert.doesNotMatch(await historyField.inputValue(), /My sleep is poor/);
     const liveStudy = page.getByLabel('Live historical study chart');
     await liveStudy.getByRole('row').filter({hasText:'Chief complaint sar dard hai'}).getByText('head pain', {exact:true}).waitFor();
     await liveStudy.getByRole('row').filter({hasText:'khansi bhi hai'}).getByText('cough', {exact:true}).waitFor();
@@ -455,8 +449,6 @@ const srv = http.createServer(async (req,res) => {
     await page.getByLabel('First medicine',{exact:true}).selectOption({label:'Bryonia alba'});
     const comparison = page.getByRole('table',{name:'Historical grade comparison',exact:true});
     await comparison.getByRole('row').filter({hasText:'Pressing'}).getByRole('cell',{name:'3',exact:true}).waitFor();
-    await page.getByText('PHC case-review prompt',{exact:true}).click();
-    await page.getByText(/Organize explicitly labelled facts/).waitFor();
     await page.getByText('Case record and PDF',{exact:true}).click();
     await page.getByRole('heading',{name:'PHC consultation record'}).waitFor();
     const caseRecord = page.getByText('Case record and PDF',{exact:true}).locator('..');
@@ -705,10 +697,10 @@ const srv = http.createServer(async (req,res) => {
       await row.getByLabel('Duration (days)',{exact:true}).fill(String(days));
     }
     await page.getByLabel('Follow-up date',{exact:true}).fill('2026-12-18');
-    await page.getByLabel('Clinician follow-up plan').fill('Synthetic follow-up note');
-    await page.locator('#editorSave').click();
+    await page.getByRole('button',{name:'Save reviewed consultation',exact:true}).click();
     await page.locator('#editor').waitFor({state:'hidden'});
-    assert.equal(document.reviewed_at,null);
+    assert.ok(document.reviewed_at);
+    assert.match(document.history, /Onset and duration: two days/);
     assert.deepEqual(document.prescription,[
       {name:'Synthetic catalog medicine',potency:'Test potency',days:3,directions:'Morning — Synthetic directions',
         quantity:{amount:1,unit:'dram'}},
@@ -719,18 +711,18 @@ const srv = http.createServer(async (req,res) => {
     assert.deepEqual(document.recordings,[recordingId]);
     assert.match(document.session_details.transcript,/ghutne mein dard/);
     await page.getByRole('button',{name:'Consultation document'}).click();
-    assert.equal(await page.getByRole('radio',{name:'Case notes only',exact:true}).isChecked(),true);
-    assert.equal(await recordAndTranscribe.isChecked(),false);
+    assert.equal(await combinedConsent.isChecked(),false);
     assert.equal(await transcript.inputValue(),document.session_details.transcript);
     const audioResponse = page.waitForResponse(response => response.url().endsWith('/synthetic-recording') && response.ok());
     await page.getByRole('button',{name:'Play saved recording 1',exact:true}).click();
     await audioResponse;
     await page.getByText('Previous consultation for comparison',{exact:true}).click();
-    await page.getByRole('heading',{name:'Previous prescription',exact:true}).waitFor();
     await page.getByText('Previous transcript',{exact:true}).click();
     const prior = page.getByText('Previous consultation for comparison',{exact:true}).locator('..');
     await prior.getByText(/ghutne mein dard/).first().waitFor();
-    await prior.getByText(/Synthetic catalog medicine · Test potency · 1 dram · 3 days/).waitFor();
+    const oldPrescription = page.getByText('Old prescription',{exact:true});
+    await oldPrescription.click();
+    await oldPrescription.locator('..').getByText(/Synthetic catalog medicine · Test potency · 1 dram · 3 days/).waitFor();
     assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Synthetic catalog medicine');
     const medicineRow = page.getByRole('group',{name:'Medicine',exact:true});
     assert.equal(await medicineRow.getByLabel('Potency',{exact:true}).inputValue(),'Test potency');
@@ -752,16 +744,6 @@ const srv = http.createServer(async (req,res) => {
     }
     assert.equal(await page.getByLabel('Follow-up date',{exact:true}).inputValue(),'2026-12-18');
     const printRx = page.getByRole('button',{name:'Print prescription',exact:true});
-    await printRx.click();
-    await page.locator('#editorMessage').getByText(/Select the reviewed option/).waitFor();
-    assert.equal(await page.locator('#phc-case-print').count(),0);
-    assert.equal(document.reviewed_at,null);
-    await page.getByLabel('Review status').selectOption('yes');
-    await page.locator('#editorSave').click();
-    await page.locator('#editor').waitFor({state:'hidden'});
-    assert.ok(document.reviewed_at);
-    assert.match(document.history, /Onset and duration: two days/);
-    await page.getByRole('button',{name:'Consultation document'}).click();
     await page.setViewportSize({width:390,height:844});
     await page.getByLabel('Follow-up date',{exact:true}).scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#editorFields').evaluate(element => element.scrollWidth <= element.clientWidth),true);
@@ -778,13 +760,14 @@ const srv = http.createServer(async (req,res) => {
     await newRow.getByLabel('Duration (days)').fill('2');
     await newRow.getByLabel('Quantity',{exact:true}).selectOption({label:'4 dram'});
     await printRx.click();
-    await page.locator('#editorMessage').getByText(/Select the reviewed option/).waitFor();
+    await page.locator('#editorMessage').getByText(/Confirm the patient’s consent/).waitFor();
     assert.equal(await page.locator('#phc-case-print').count(),0);
     assert.equal(document.version,reviewedVersion);
-    await page.getByLabel('Review status').selectOption('yes');
+    await combinedConsent.check();
     await printRx.click();
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.equal(document.version,reviewedVersion+1);
+    assert.ok(document.reviewed_at);
     assert.equal(document.prescription.at(-1).name,'Synthetic product added after review');
     await page.emulateMedia({media:'print'});
     const rxPrint = page.locator('#phc-case-print');
