@@ -524,7 +524,15 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button', {name: 'Pause recording'}).click();
     await page.getByText('Recording paused.', {exact:true}).waitFor();
     await page.getByRole('button', {name: 'Resume recording'}).click();
-    await page.waitForTimeout(27000);
+    // Use a fixed decoded clip to exercise the two-part retry independently of microphone timing.
+    await page.evaluate(() => {
+      const decode = AudioContext.prototype.decodeAudioData;
+      AudioContext.prototype.decodeAudioData = async function () {
+        AudioContext.prototype.decodeAudioData = decode;
+        return this.createBuffer(1, 27 * 16000, 16000);
+      };
+    });
+    await page.waitForTimeout(1400);
     await page.getByRole('button', {name: 'Stop recording'}).click();
     await page.getByText('Part 2 of 2: Saaras took too long to respond. Earlier text is still in the transcript.').waitFor();
     assert.equal(await transcript.inputValue(), 'Existing draft\nFirst part');
