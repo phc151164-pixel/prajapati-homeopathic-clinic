@@ -202,7 +202,7 @@
   const mindVocabulary = [
     ['anxiety', /घबरा(?:हट|ता|ती|ते|ना)|चिंता|चिन्ता|फ\u093c?िक्र|\b(?:ghabra\w*|chinta|fikar|fikr|worried|worry|anxious|anxiety)\b/iu],
     ['restlessness', /बेचैन|अशांत|\b(?:bechain\w*|restless\w*|uneasy)\b/iu],
-    ['fear', /डर|भय|खौफ|ख़ौफ़|\b(?:dar|darr|bhay|khauf|fear\w*|afraid|scared)\b/iu],
+    ['fear', /डर(?!ावन)|भय(?!ानक|ावह)|खौफ|ख़ौफ़|\b(?:dar|darr|bhay|khauf|fear\w*|afraid|scared)\b/iu],
     ['anger', /गुस्सा|गुस्स[ेा]|क्रोध|\b(?:guss[ae]|gussa|krodh|angry|anger)\b/iu],
     ['irritability', /चि[ड़ड]चि[ड़ड]|झुंझल|झुँझल|\b(?:chidchid\w*|chidhchid\w*|jhunjhla\w*|irritab\w*|annoyed easily|easily annoyed)\b/iu],
     ['sadness', /उदास(?!ीन)|मायूस|मन\s*(?:भारी|उख[डड़]ा)|दिल\s*(?:भारी|बुझा\s*बुझा)|\b(?:udaas(?:i)?|udas(?:i)?|mayus\w*|sad|sadness|low mood|feel(?:ing)? down|(?:dil|mann?) (?:bahut )?bhaari|(?:dil|mann?) (?:bahut )?bhari)\b/iu],
@@ -290,6 +290,46 @@
     ['Sleep', 'sleeplessness', /नींद\s*न(?:हीं|ही)\s*(?:आ|लग)|\b(?:neend (?:nahi|nahin|nhi) aa\w*|(?:cannot|can['’]t) sleep)\b/iu],
     ['Nose', 'smell lost', /(?:गंध|महक)\s*न(?:हीं|ही)\s*(?:आ|महसूस)|\b(?:loss of smell|(?:cannot|can['’]t) smell)\b/iu]
   ];
+  // Hindi repertory terminology and common spoken equivalents, used only as search terms.
+  const hindiRepertoryVocabulary = [
+    ['Mind', 'loquacity', /वाचाल|बकवाद[ीि]पन|(?:लगातार|बराबर)\s+बोलत[ाेी]\s+(?:रह|जात)|\b(?:bolte rahte|vachaal|bakwadipan)\b/iu],
+    ['Mind', 'hypochondriasis', /रोग[-\s]*(?:भ्रम|का वहम)|(?:हमेशा|बार[-\s]*बार)\s+(?:कोई\s+)?बीमारी\s+(?:होने\s+का\s+वहम|का\s+वहम)|\b(?:rog bhram|bimari ka vaham)\b/iu],
+    ['Mind', 'destructive', /(?:चीजें|सामान)\s*(?:तोड़ने|फाड़ने)\s*की\s*(?:इच्छा|चाह)|\b(?:cheezein todne ka man|todne ki ichchha)\b/iu],
+    ['Mind', 'memory weakness', /स्मरण[-\s]*शक्ति\s*(?:की\s*कमी|कम[जज़]ोर)|\bsmaran shakti kam\w*\b/iu],
+    ['Ear', 'noises ringing', /कर्ण[-\s]*नाद|कान(?:ों)?\s*(?:में|के अंदर)\s*(?:घंटी|सीटी|सनसनाहट|भनभनाहट)\s*(?:सी\s*)?(?:बज|सुन|हो|आ)|\b(?:karnanaad|karnanad|kaan (?:mein|me) (?:seeti|ghanti) baj\w*)\b/iu],
+    ['Ear', 'itching', /कान(?:ों)?\s+(?:में\s+)?(?:खाज|खुजली)|\bkaan (?:mein|me) (?:khaaj|khaj|khujli)\b/iu],
+    ['Ear', 'discharge', /कान(?:ों)?\s+बह(?:ता|ते|ना|ने)|कान(?:ों)?\s+से\s+(?:पीप|मवाद)\s+(?:आ|निक|बह)|\bkaan (?:bahta|behta|se mawaad)\b/iu],
+    ['Nose', 'epistaxis', /नकसीर|नाकसीर|नाक\s+से\s+(?:खून|रक्त)\s+(?:आ|बह|निक)|\b(?:nakseer|naksir|naak se khoon)\b/iu],
+    ['Mouth', 'salivation', /लार\s*(?:बह|टपक|ज्यादा\s*आ|अधिक\s*आ)|(?:अधिक|ज्यादा)\s*लार|\b(?:laar|lar) (?:bah\w*|tapak\w*|zyada aa\w*)\b/iu],
+    ['Mouth', 'aphthae', /मुँह\s*(?:में|के अंदर)\s*छाले|मुंह\s*(?:में|के अंदर)\s*छाले|\bmunh? (?:mein|me) chha?le\b/iu],
+    ['Throat', 'constriction', /(?:कंठ|कण्ठ)\s*(?:का\s*|में\s*)?संकुचन|गल[ेा]\s*(?:में\s*)?(?:जकड़न|घुटने\s+जैसा)|\b(?:gale mein jakdan|kanth sankuchan)\b/iu],
+    ['Stomach', 'appetite wanting', /क्षुधा[-\s]*हीनता|(?:भोजन|खाने)\s*(?:के\s+प्रति|में)\s*अरुचि|\b(?:kshudhahinta|khane mein aruchi)\b/iu],
+    ['Stomach', 'nausea', /मिचली|उबकाइ[याँंयों]*|उबकाई|\b(?:michli|michali|ubkai|ubkaai)\b/iu],
+    ['Stomach', 'vomiting', /(?<![\p{L}\p{M}])वमन(?![\p{L}\p{M}])|\bvaman\b/iu],
+    ['Stomach', 'eructations sour', /अम्ल[-\s]*उद्गार|अम्लोद्गार|खट्ट[ेी]\s*[- ]?\s*डकार|\b(?:amlodgar|khatt[ei] daka?ar)\b/iu],
+    ['Stomach', 'heartburn', /हृद्दाह|हृद्[-\s]*दाह|\b(?:hriddah|hrid dah)\b/iu],
+    ['Stomach', 'hiccough', /हिक्का|हिचकी|\bhikka\b/iu],
+    ['Abdomen', 'distension', /आध्मान|अफारा|अफ़ारा|पेट\s*(?:का\s*फुलाव|फूल(?:ना|ता|ती|ने)|फूला)|\b(?:afara|afaara|aadhman|pet phool\w*)\b/iu],
+    ['Abdomen', 'flatulence', /उदर[-\s]*वायु|पेट\s+में\s+(?:गैस|वायु)\s+(?:बन|भर|हो|है)|\b(?:udar vayu|pet (?:mein|me) gas)\b/iu],
+    ['Rectum', 'constipation', /मलावरोध|शौचावरोध|विबन्?ध|विबंध|कब्जियत|\b(?:malavarodh|malavrodh|vibandh|kabjiyat)\b/iu],
+    ['Rectum', 'hemorrhoids bleeding', /खूनी\s+बवासीर|रक्तस्रावी\s+अर्श|\b(?:khooni bawasir|khuni bavasir)\b/iu],
+    ['Rectum', 'hemorrhoids', /बवासीर|(?<![\p{L}\p{M}])अर्श(?![\p{L}\p{M}])|\b(?:bawaseer|bawasir|bavasir)\b/iu],
+    ['Bladder', 'retention', /मूत्र[-\s]*(?:अवरोध|रुक)|मूत्रावरोध|पेशाब\s+रुक(?:ता|ना|ने|ती|\s+(?:गय|जात))|\b(?:mutravarodh|mutra avrodh|peshab ruk)\b/iu],
+    ['Bladder', 'urination involuntary night', /(?:रात\s+को|सोते\s+समय|सोते\s+हुए)\s+बिस्तर\s+(?:में|पर)\s+(?:पेशाब|मूत्र)|\b(?:raat ko|sote samay) bistar (?:mein|me|par) peshab\b/iu],
+    ['Urethra', 'burning', /मूत्र(?:त्याग| करते)\s*(?:के\s*समय|में|वक्त)\s*(?:दाह|जलन)|\bmutra tyag (?:mein|ke samay) jalan\b/iu],
+    ['Larynx and Trachea', 'voice lost', /स्वर[-\s]*लोप|आवा[ज़ज]\u093c?\s*(?:पूरी तरह\s*)?(?:चली\s*गई|गायब\s*हो)|\b(?:swar lop|aawaz chali gayi)\b/iu],
+    ['Larynx and Trachea', 'hoarseness', /स्वर[-\s]*भंग|\b(?:swar bhang|swarbhang)\b/iu],
+    ['Respiration', 'difficult', /श्वास[-\s]*कष्ट|श्वास\s+लेने\s+में\s*(?:कष्ट|कठिनाई)|\b(?:shwas kasht|shwas lene mein kathinai)\b/iu],
+    ['Sleep', 'dreams frightful', /भयावह\s*(?:स्वप्न|सपने)|भयानक\s*(?:स्वप्न|सपने)|डरावने\s*(?:स्वप्न|सपने)|\b(?:darawne sapne|bhayanak sapne)\b/iu],
+    ['Chill', 'shaking', /शीत[-\s]*कम्प|शीत[-\s]*कंप|\b(?:sheet kamp|shit kamp)\b/iu],
+    ['Perspiration', 'scanty sweat', /(?:कम|अल्प)\s*(?:प्रस्वेद|स्वेद)|\b(?:alp swed|kam prasved)\b/iu],
+    ['Skin', 'itching', /(?:त्वचा|बदन|शरीर)\s*(?:पर|में|पे)\s*(?:ते[जज़]\s*)?खाज|^(?:मुझे\s+)?खाज(?:\s|$)|\b(?:badan (?:mein|me) kha?aj|twacha par khaj)\b/iu],
+    ['Skin', 'eruptions prickly heat', /घमौरि(?:याँ|यां|यों)|घमोरी|\b(?:ghamori|ghamoriya[n]?)\b/iu],
+    ['Generalities', 'faintness', /मूर्च्छा|मूर्छा|गशी\s*(?:आ|छा)|\b(?:murchha|murccha|gashi aa\w*)\b/iu],
+    ['Generalities', 'weakness', /सर्वांगिक\s*दौर्बल्य|शारीरिक\s*दौर्बल्य|\b(?:sarvangik|sharirik) daurbalya\b/iu]
+  ];
+  const hindiSpeechHints = ['कर्णनाद', 'नकसीर', 'मिचली', 'उबकाई', 'खट्टी डकार', 'अम्लोद्गार', 'अफारा',
+    'क्षुधाहीनता', 'मलावरोध', 'कब्जियत', 'मूत्रावरोध', 'स्वरभंग', 'श्वास कष्ट', 'मूर्छा', 'घमौरियाँ'];
   function matchesRubricTerm(text, term, chapter) {
     if (chapter === 'Stomach' && term === 'thirst') return /\bthirst\b/u.test(text);
     return text.includes(term);
@@ -312,14 +352,18 @@
   function chapterHits(text) {
     const absence = absenceVocabulary.filter(([, , pattern]) => pattern.test(text));
     const remaining = absence.reduce((value, [, , pattern]) => value.replace(pattern, ' '), text);
-    const hits = chapterVocabulary.filter(([, , pattern]) => pattern.test(remaining) &&
-      (pattern !== constipationWording || !absence.some(([, term]) => term === 'constipation')));
+    const localized = hindiRepertoryVocabulary.filter(([chapter, , pattern]) => chapter !== 'Mind' && pattern.test(remaining));
+    const hits = [...absence, ...chapterVocabulary.filter(([, , pattern]) => pattern.test(remaining) &&
+      (pattern !== constipationWording || !absence.some(([, term]) => term === 'constipation'))), ...localized];
+    const unique = new Map(hits.map(hit => [hit.slice(0, 2).join('\n'), hit]));
+    const specific = [...unique.values()].filter(([chapter, term]) =>
+      !localized.some(([localChapter, localTerm]) => localChapter === chapter && localTerm.startsWith(term + ' ')));
     // “Nausea” and “feel like vomiting” can describe the same sensation.
-    if (hits.some(([, term]) => term === 'nausea') &&
+    if (specific.some(([, term]) => term === 'nausea') &&
         /\bfeel like vomiting\b|उल्?टी\s*(?:जैसा|की इच्छा|आने जैसा)/iu.test(remaining)) {
-      return [...absence, ...hits.filter(([, term]) => term !== 'vomiting')];
+      return specific.filter(([, term]) => term !== 'vomiting');
     }
-    return [...absence, ...hits];
+    return specific;
   }
   const extremityLocations = [
     [/घुटन[ाेों]|\b(?:ghutn[ae]|ghutan[ae]|knees?)\b/iu, 'knee'],
@@ -385,6 +429,7 @@
   function hasSymptom(text) {
     text = normalizePhrase(text);
     if (mindVocabulary.some(([, pattern]) => pattern.test(text)) ||
+        hindiRepertoryVocabulary.some(([chapter, , pattern]) => chapter === 'Mind' && pattern.test(text)) ||
         chapterHits(text).length || detectedTerms(text).some(([, term]) => symptomTerms.has(term))) return true;
     return findTerms(regionalSymptoms, text).length > 0 &&
       (hasHead.test(text) || findTerms(headLocations, text).length > 0 ||
@@ -446,14 +491,16 @@
     const cough = matches.some(([, , chapter]) => chapter === 'Cough');
     const limbs = Boolean(location && regional.length);
     const linked = /(?:ख[ााँ]+सी|खाँसने|खांसने)\s*(?:के समय|के दौरान|पर|से)|\b(?:khansi|khasi|cough)\s+(?:ke samay|ke dauran|par|se)\b|\b(?:when|while|on|during|with)\s+coughing\b|\b(?:when|while)\s+(?:i\s+)?cough\b/iu.test(text);
-    const mind = mindVocabulary.filter(([, pattern]) => pattern.test(text));
+    const localizedMind = hindiRepertoryVocabulary.filter(([chapter, , pattern]) => chapter === 'Mind' && pattern.test(text))
+      .map(([, term]) => term);
+    const mind = [...new Set([...mindVocabulary.filter(([, pattern]) => pattern.test(text)).map(([term]) => term), ...localizedMind])];
     if (mind.length > 1) return {terms: '', chapter: ''};
     const regionalHits = chapterHits(text).filter(([chapter]) => chapter !== 'Generalities' || !limbs);
     const axilla = regionalHits.some(([chapter, query]) => chapter === 'Chest' && query === 'swelling axillary glands');
     if (axilla && (head || cough || limbs || mind.length || regionalHits.length > 1)) return {terms: '', chapter: ''};
     if (mind.length === 1) {
       if (regionalHits.length || head || cough || limbs) return {terms: '', chapter: ''};
-      const [[query]] = mind;
+      const [query] = mind;
       const qualifiers = mindQualifiers.filter(([, pattern, appliesTo]) =>
         appliesTo.includes(query) && pattern.test(text)).map(([term]) => term);
       if (query === 'fear' && /अकेल[ेी]\s*रहने\s*से|\b(?:akel[ei] rehne se|fear of being alone|afraid of being alone)\b/iu.test(text)) {
@@ -493,6 +540,9 @@
       if (query === 'swelling axillary glands') return {terms: query, chapter, relatedOnly: true};
       if (['hiccough', 'eructations'].includes(query) && /रात|\b(?:raat|night)\b/iu.test(text)) {
         return {terms: query + ' night', chapter, broaderTerms: query};
+      }
+      if (query === 'nausea' && /(?:भोजन|खान[ेा])\s*की\s*(?:ग[ंँ]ध|महक|खुशबू)|\b(?:khane|bhojan) ki (?:gandh|mahak|khushboo)\b/iu.test(text)) {
+        return {terms: 'nausea smell food', chapter, broaderTerms: query};
       }
       return {terms: query, chapter};
     }
@@ -2167,6 +2217,10 @@
         recognition.processLocally = true;
         recognition.continuous = true;
         recognition.lang = lang;
+        if (lang === 'hi-IN' && 'phrases' in recognition && typeof window.SpeechRecognitionPhrase === 'function') {
+          try { recognition.phrases = hindiSpeechHints.map(phrase => new window.SpeechRecognitionPhrase(phrase, 2)); }
+          catch { /* This browser can still transcribe without phrase hints. */ }
+        }
         recognition.onresult = event => {
           if (token !== generation) return;
           const additions = [];

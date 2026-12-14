@@ -14,7 +14,10 @@ const accountBlob = kentFile ? fs.readFileSync(kentFile) : gzipSync([
   {type:'rubricCandidate', id:'kent-p42-r1', pdfPage:42, chapterHint:'Mind',
     pathCandidate:['FEAR','Darkness','Entering','Alone','After waking'], hierarchyNeedsReview:false,
     entries:[{sourceName:'Synthetic indexed medicine',abbreviation:'Synth.',grade:3}], sourceLines:[]},
-  {type:'summary', candidates:1}
+  {type:'rubricCandidate', id:'kent-p43-r1', pdfPage:43, chapterHint:'Ear',
+    pathCandidate:['NOISES in','ringing'], hierarchyNeedsReview:false,
+    entries:[{sourceName:'Synthetic ear entry',abbreviation:'Synth.',grade:2}], sourceLines:[]},
+  {type:'summary', candidates:2}
 ].map(row => JSON.stringify(row)).join('\n'));
 const partSize = 768 * 1024;
 const digest = accountBlob && createHash('sha256').update(accountBlob).digest('hex');
@@ -195,12 +198,17 @@ const srv = http.createServer(async (req,res) => {
         window.phcTestMicrophoneStreams.push(stream);
         return stream;
       };
+      window.SpeechRecognitionPhrase = class {
+        constructor(phrase, boost) { this.phrase = phrase; this.boost = boost; }
+      };
       window.SpeechRecognition = class {
+        phrases = [];
         get processLocally() { return this.local; }
         set processLocally(value) { this.local = value; }
         static async available({processLocally}) { return processLocally ? 'available' : 'unavailable'; }
         start(track) {
           if (!this.processLocally || track?.kind !== 'audio') throw new Error('Expected a local audio track');
+          window.phcTestSpeechHints = this.phrases.map(({phrase}) => phrase);
           const result = Object.assign([{transcript: 'Chief complaint sar dard hai aur khansi bhi hai aur ghutne mein dard hai. Duration two days'}], {isFinal: true});
           this.onresult({resultIndex: 0, results: [result]});
           window.phcTestAddTranscript = text => {
@@ -335,7 +343,7 @@ const srv = http.createServer(async (req,res) => {
         }
         postMessage({samples, language}) {
           if (samples.length !== 16000 || language !== 'hindi') throw Error('Expected decoded Hindi upload');
-          queueMicrotask(() => this.onmessage({data:{text:'सिर में दर्द और खाँसी'}}));
+          queueMicrotask(() => this.onmessage({data:{text:'सिर में दर्द और खाँसी और कर्णनाद है'}}));
         }
         terminate() {}
       };
@@ -366,8 +374,8 @@ const srv = http.createServer(async (req,res) => {
         },
         async create() {
           return {async translate(text) {
-            if (text !== 'सिर में दर्द और खाँसी') throw Error('Unexpected transcript');
-            return 'Headache and cough';
+            if (text !== 'सिर में दर्द और खाँसी और कर्णनाद है') throw Error('Unexpected transcript');
+            return 'Headache, cough and ringing in the ears';
           }, destroy() {}};
         }
       };
@@ -375,12 +383,13 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('button',{name:'English transcription',exact:true}).click();
     const english = page.getByRole('dialog',{name:'English transcription',exact:true});
     await english.getByText(/English draft ready/).waitFor();
-    assert.equal(await english.getByRole('textbox',{name:'English transcript'}).inputValue(),'Headache and cough');
+    assert.equal(await english.getByRole('textbox',{name:'English transcript'}).inputValue(),'Headache, cough and ringing in the ears');
     assert.equal(await page.getByRole('heading',{name:'Matching rubrics',exact:true}).count(),0);
     await english.getByRole('button',{name:'Close English transcription'}).click();
     await english.waitFor({state:'hidden'});
     await selectSymptoms.click();
-    assert.equal(await checklist.getByRole('checkbox').count(),2);
+    assert.equal(await checklist.getByRole('checkbox').count(),3);
+    await checklist.getByRole('checkbox',{name:/कर्णनाद.*noises ringing/}).waitFor();
     await page.locator('#closeEditor').click();
     await page.evaluate(() => window.dispatchEvent(new Event('phc:restore-worker')));
 
@@ -418,11 +427,12 @@ const srv = http.createServer(async (req,res) => {
     await page.getByText('Confirm patient consent before recording.').waitFor();
     assert.equal(await page.evaluate(() => phcTestMicrophoneStreams.length), 1);
     await combinedConsent.check();
-    await page.getByLabel('On-device transcription language').selectOption('en-IN');
+    await page.getByLabel('On-device transcription language').selectOption('hi-IN');
     await page.getByRole('button', {name: 'Start recording'}).click();
     await page.getByText('Recording on this device.', {exact: false}).waitFor();
     await previewButton.click();
     await page.getByLabel('Editable transcript preview').waitFor();
+    assert.ok(await page.evaluate(() => window.phcTestSpeechHints.includes('कर्णनाद')));
     await selectSymptoms.click();
     await page.getByText('Finish transcribing or enter notes before selecting symptoms.',{exact:true}).waitFor();
     assert.equal(await checklist.isVisible(),false);
@@ -770,7 +780,13 @@ const srv = http.createServer(async (req,res) => {
       await mobile.getByLabel('Search rubrics',{exact:true}).fill(path);
       await mobile.getByRole('button',{name:'Add ' + path,exact:true}).click();
       await mobile.getByRole('button',{name:'Show result',exact:true}).click();
-      if (!kentFile) await mobile.getByRole('row',{name:/Synthetic indexed medicine 1 3/}).waitFor();
+      if (!kentFile) {
+        await mobile.getByRole('row',{name:/Synthetic indexed medicine 1 3/}).waitFor();
+        await mobileChapter.selectOption('Ear');
+        await mobile.getByLabel('Search rubrics',{exact:true}).fill('कर्णनाद');
+        await mobile.getByRole('button',{name:'Add Ear → NOISES in → ringing',exact:true}).click();
+        await mobile.getByRole('row',{name:/Synthetic ear entry 1 2/}).waitFor();
+      }
       assert.equal(await mobile.getByText(/Private Kent index|PDF page \d/).count(),0);
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth),390);
       await mobile.reload();

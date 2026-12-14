@@ -548,6 +548,36 @@ test('medicine results combine selected repertory rubrics and exclude unverified
   ]);
 });
 
+test('Hindi repertory terms and spoken variants resolve without guessing negated or uncertain symptoms', () => {
+  const {rubricSearchContext, repertorySearchQuery, transcriptExcerpts} = require('../public/assets/smart-clinic.js');
+  for (const [text, chapter, terms] of [
+    ['मुझे कर्णनाद है', 'Ear', 'noises ringing'],
+    ['कानों में घंटी बजती है', 'Ear', 'noises ringing'],
+    ['kaan mein seeti bajti hai', 'Ear', 'noises ringing'],
+    ['कान में खाज है', 'Ear', 'itching'],
+    ['नाक से खून बहता है', 'Nose', 'epistaxis'],
+    ['मुझे खट्टी डकार आती है', 'Stomach', 'eructations sour'],
+    ['khatti dakaar aati hai', 'Stomach', 'eructations sour'],
+    ['मुझे अफारा होता है', 'Abdomen', 'distension'],
+    ['मुझे मलावरोध है', 'Rectum', 'constipation'],
+    ['खूनी बवासीर है', 'Rectum', 'hemorrhoids bleeding'],
+    ['पेशाब रुक जाता है', 'Bladder', 'retention'],
+    ['स्वर-भंग', 'Larynx and Trachea', 'hoarseness'],
+    ['शीत कम्प', 'Chill', 'shaking'],
+    ['भयानक स्वप्न आते हैं', 'Sleep', 'dreams frightful'],
+    ['डरावने सपने आते हैं', 'Sleep', 'dreams frightful'],
+    ['लगातार बोलता रहता हूँ', 'Mind', 'loquacity']
+  ]) assert.deepEqual(rubricSearchContext(text), {terms,chapter}, text);
+  assert.deepEqual(repertorySearchQuery('भोजन की गंध से मिचली होती है'),
+    {query:'nausea smell food',chapter:'Stomach',broaderTerms:'nausea'});
+  assert.deepEqual(transcriptExcerpts('मुझे कर्णनाद और नकसीर है').map(rubricSearchContext), [
+    {terms:'noises ringing',chapter:'Ear'}, {terms:'epistaxis',chapter:'Nose'}
+  ]);
+  for (const text of ['कर्णनाद नहीं है', 'शायद कर्णनाद होता है', 'नकसीर होती है?', 'मुझे मिर्ची अच्छी लगती है']) {
+    assert.deepEqual(rubricSearchContext(text), {terms:'',chapter:''}, text);
+  }
+});
+
 test('repertory source text keeps query words together and preserves scan references', () => {
   const {scanTextMatches} = require('../public/assets/smart-clinic.js');
   const pages = [
