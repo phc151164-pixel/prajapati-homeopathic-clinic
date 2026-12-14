@@ -450,9 +450,10 @@ const srv = http.createServer(async (req,res) => {
 
     assert.equal(await rubricSearch.isVisible(),false);
     await inputs.getByRole('button',{name:'Record audio',exact:true}).click();
+    const streamsBeforeConsent = await page.evaluate(() => phcTestMicrophoneStreams.length);
     await page.getByRole('button', {name: 'Start recording'}).click();
     await page.getByText('Confirm patient consent before recording.').waitFor();
-    assert.equal(await page.evaluate(() => phcTestMicrophoneStreams.length), 1);
+    assert.equal(await page.evaluate(() => phcTestMicrophoneStreams.length), streamsBeforeConsent);
     await combinedConsent.check();
     await page.getByLabel('On-device transcription language').selectOption('hi-IN');
     await page.getByRole('button', {name: 'Start recording'}).click();
