@@ -331,3 +331,12 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
   max-width: 100%;
   white-space: normal;
 }
+
+.phc-hindi-ocr-page {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 50vh;
+  overflow: auto;
+  padding: .75rem;
+  border: 1px solid var(--line);
+}

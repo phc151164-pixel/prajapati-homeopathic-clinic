@@ -578,6 +578,21 @@ test('Hindi repertory terms and spoken variants resolve without guessing negated
   }
 });
 
+test('one Hindi OCR import indexes all pages and looks up source wording for a spoken symptom', () => {
+  const {indexHindiRepertory,findHindiRepertory} = require('../public/assets/hindi-repertory-worker.js');
+  const text = '\uFEFF【 PDF पृष्ठ 737 】\nचेतनाहीनता -- मन की सामग्री\n\f\n' +
+    '【 PDF पृष्ठ ७३८ 】\r\nखट्टी डकारें -- पेट की सामग्री\n\f\n' +
+    '【 PDF पृष्ठ 739 】\nअंतिम परिच्छेद और अंग्रेजी termX\n';
+  const index = indexHindiRepertory(text);
+  assert.deepEqual([...index.pages.keys()], [737,738,739]);
+  assert.match(index.pages.get(739), /termX/u);
+  assert.equal(findHindiRepertory(index, 'अंतिम परिच्छेद termx').matches[0].page,739);
+  assert.equal(findHindiRepertory(index, 'मुझे खट्टी डकार आती है',true).matches[0].page,738);
+  assert.deepEqual(findHindiRepertory(index, 'मुझे बहुत है',true),{matches:[],total:0});
+  assert.throws(() => indexHindiRepertory(text.replace('७३८','740')),/skipped, repeated or out-of-order/u);
+  assert.throws(() => indexHindiRepertory('【 PDF पृष्ठ 737 】\n\f'),/no OCR text/u);
+});
+
 test('repertory source text keeps query words together and preserves scan references', () => {
   const {scanTextMatches} = require('../public/assets/smart-clinic.js');
   const pages = [

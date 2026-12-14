@@ -1545,9 +1545,13 @@
         for (let i = 0; i < checked.length; i += 20) {
           if (version !== matchVersion || !box.isConnected) return;
           const group = checked.slice(i, i + 20);
-          const batch = await historicalMatches(entries, group.map(({terms, chapter, broaderTerms}) => ({
-            query:terms, chapter, broaderTerms
-          })), 5, sources, true);
+          const hindiQueries = group.map(({excerpt}) => /\p{Script=Devanagari}/u.test(excerpt) ? excerpt : '');
+          const [batch, hindiMatches] = await Promise.all([
+            historicalMatches(entries, group.map(({terms, chapter, broaderTerms}) => ({
+              query:terms, chapter, broaderTerms
+            })), 5, sources, true),
+            hindiQueries.some(Boolean) ? findHindiOcr(hindiQueries, true).catch(() => []) : []
+          ]);
           if (version !== matchVersion || !box.isConnected) return;
           for (const [index, candidate] of group.entries()) {
             const result = node('section');
@@ -1571,9 +1575,10 @@
               item.append(node('span', entry.label), add);
               list.append(item);
             }
-            if (!paths.size) list.append(node('li', 'No matching rubric. Use Find rubric in repertory to search manually.'));
+            if (!paths.size) list.append(node('li', 'No indexed rubric found. Use Find rubric in repertory to search manually.'));
             if (batch[index].broader) result.append(node('p', 'Review these broader matches against the symptom.'));
             result.append(list);
+            if (hindiMatches[index]?.matches.length) result.append(hindiOcrReferences(hindiMatches[index]));
             matchList.append(result);
           }
         }
@@ -2695,6 +2700,177 @@
     }));
   }
 
+  let hindiWorker, hindiOpening, hindiSummary;
+  let hindiMessage = 0;
+  const hindiPending = new Map();
+  function closeHindiOcr() {
+    hindiWorker?.terminate();
+    hindiWorker = hindiOpening = hindiSummary = undefined;
+    for (const {reject} of hindiPending.values()) reject(Error('The Hindi OCR reader was closed.'));
+    hindiPending.clear();
+  }
+
+  function hindiOcrRequest(action, data = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++hindiMessage;
+      hindiPending.set(id, {resolve, reject});
+      try { hindiWorker.postMessage({action, id, ...data}); }
+      catch (error) {
+        hindiPending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  async function openHindiOcr() {
+    if (!kentAccount || !window.Worker || !window.indexedDB) return null;
+    if (!hindiOpening) {
+      const worker = new Worker('/assets/hindi-repertory-worker.js?v=1');
+      hindiWorker = worker;
+      worker.onmessage = ({data}) => {
+        const task = hindiPending.get(data.id);
+        if (!task) return;
+        hindiPending.delete(data.id);
+        if (data.error) task.reject(Error(data.error));
+        else task.resolve(data.result);
+      };
+      worker.onerror = () => { if (worker === hindiWorker) closeHindiOcr(); };
+      hindiOpening = hindiOcrRequest('open', {account:kentAccount}).then(result => {
+        if (worker === hindiWorker) hindiSummary = result;
+      }).catch(error => {
+        if (worker === hindiWorker) closeHindiOcr();
+        throw error;
+      });
+    }
+    await hindiOpening;
+    return hindiSummary;
+  }
+
+  async function findHindiOcr(queries, symptom = false) {
+    if (!await openHindiOcr()) return [];
+    return hindiOcrRequest('search', {queries,symptom});
+  }
+
+  function hindiOcrReferences(result) {
+    const box = node('details');
+    box.append(node('summary', 'Hindi OCR matches'),
+      node('p', 'Source wording from OCR. Check the scan before using it as a rubric.'));
+    const list = node('ul');
+    for (const {text, page} of result.matches) {
+      list.append(node('li', 'PDF ' + page + ' · ' + text));
+    }
+    box.append(list);
+    return box;
+  }
+
+  function hindiOcrPanel() {
+    const panel = node('details');
+    panel.className = 'phc-rubric-finder phc-hindi-ocr';
+    const status = node('p');
+    status.setAttribute('role', 'status');
+    const picker = node('input');
+    picker.type = 'file';
+    picker.accept = '.txt,text/plain';
+    const pickLabel = node('label', 'Choose complete Hindi OCR TXT');
+    pickLabel.append(picker);
+    const query = node('input');
+    query.type = 'search';
+    query.maxLength = 350;
+    const label = node('label', 'Search Hindi OCR');
+    label.append(query);
+    const result = node('div');
+    const read = node('pre');
+    read.className = 'phc-hindi-ocr-page';
+    read.hidden = true;
+    read.setAttribute('aria-label', 'Hindi OCR page text');
+    const pageStatus = node('p');
+    pageStatus.setAttribute('role', 'status');
+    let version = 0;
+    let pageRequest = 0;
+    function display(summary) {
+      query.disabled = !summary;
+      status.textContent = summary
+        ? summary.pages + ' pages indexed on this device · PDF pages ' + summary.first + '–' + summary.last
+        : 'Select the complete TXT once to search all of its pages on this device.';
+    }
+    async function search() {
+      const request = ++version;
+      pageRequest++;
+      read.hidden = true;
+      read.textContent = '';
+      pageStatus.textContent = '';
+      result.replaceChildren();
+      const text = query.value.trim();
+      if (!text || query.disabled) return;
+      try {
+        const [match] = await findHindiOcr([text]);
+        if (request !== version || !panel.isConnected || !match) return;
+        result.append(node('p', match.total ? 'Showing ' + match.matches.length + ' of ' + match.total + ' passages.'
+          : 'No matching OCR text. Try a shorter or differently spelled phrase.'));
+        const list = node('ul');
+        for (const {page, text:passage} of match.matches) {
+          const item = node('li');
+          const open = action('Read PDF page ' + page, async () => {
+            const ticket = ++pageRequest;
+            try {
+              const content = await hindiOcrRequest('page', {page});
+              if (ticket !== pageRequest || !panel.isConnected) return;
+              pageStatus.textContent = 'PDF page ' + page;
+              read.textContent = content;
+              read.hidden = false;
+              read.tabIndex = -1;
+              read.focus();
+            } catch {
+              if (ticket === pageRequest) pageStatus.textContent = 'Could not read PDF page ' + page + '.';
+            }
+          });
+          item.append(node('p', passage), open);
+          list.append(item);
+        }
+        result.append(list);
+      } catch {
+        if (request === version) result.replaceChildren(node('p', 'Could not search the Hindi OCR.'));
+      }
+    }
+    const find = action('Search Hindi OCR', search);
+    query.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void search();
+      }
+    });
+    picker.addEventListener('change', async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      picker.disabled = find.disabled = true;
+      status.textContent = 'Indexing the complete file…';
+      try {
+        await openHindiOcr();
+        if (!hindiWorker) throw Error('This browser cannot store the OCR file.');
+        const worker = hindiWorker;
+        const summary = await hindiOcrRequest('import', {file});
+        if (worker !== hindiWorker) return;
+        hindiSummary = summary;
+        if (!panel.isConnected) return;
+        display(summary);
+        await search();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        picker.disabled = find.disabled = false;
+        picker.value = '';
+      }
+    });
+    panel.addEventListener('toggle', async () => {
+      if (!panel.open) return;
+      try { display(await openHindiOcr()); }
+      catch { status.textContent = 'Could not open the Hindi OCR on this device.'; }
+    });
+    query.disabled = true;
+    panel.append(node('summary', 'Hindi repertory OCR'), status, pickLabel, label, find, result, pageStatus, read);
+    return panel;
+  }
+
   async function repertorisation(container, api) {
     const data = await api(endpoint + '?section=library');
     const entries = studyEntries(data);
@@ -2726,7 +2902,7 @@
         save.disabled = false;
       }
     });
-    panel.append(finder.box, selected.box, save, status);
+    panel.append(finder.box, hindiOcrPanel(), selected.box, save, status);
     container.replaceChildren(panel);
   }
 
@@ -2882,10 +3058,14 @@
     },
     clearAccount() {
       closeKent();
+      closeHindiOcr();
       kentAccount = undefined;
     },
     init(account) {
-      if (account !== kentAccount) closeKent();
+      if (account !== kentAccount) {
+        closeKent();
+        closeHindiOcr();
+      }
       kentAccount = account;
       repertorySources = ['Kent', 'Boericke'];
       try {

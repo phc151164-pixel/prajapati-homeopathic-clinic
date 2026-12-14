@@ -404,6 +404,25 @@ const srv = http.createServer(async (req,res) => {
     assert.deepEqual(await result.getByRole('row').filter({hasText:'Bryonia alba'}).getByRole('cell').allTextContents(),['1','3']);
     await page.getByRole('button', {name: 'Save study list'}).click();
     await page.getByText('Study list saved.').waitFor();
+    const hindiOcr = page.locator('.phc-hindi-ocr');
+    await hindiOcr.getByText('Hindi repertory OCR',{exact:true}).click();
+    const ocrFile = process.env.PHC_TEST_HINDI_OCR_FILE || {
+      name:'synthetic-hindi-repertory.txt', mimeType:'text/plain',
+      buffer:Buffer.from(Array.from({length:440}, (_,i) => '【 PDF पृष्ठ ' + (i + 737) + ' 】\n' +
+        (i === 0 ? 'चेतनाहीनता -- परीक्षण संदर्भ' : 'परीक्षण पृष्ठ ' + (i + 737))).join('\n\f\n'))
+    };
+    await hindiOcr.getByLabel('Choose complete Hindi OCR TXT',{exact:true}).setInputFiles(ocrFile);
+    const allPages = hindiOcr.getByText('440 pages indexed on this device · PDF pages 737–1176',{exact:true});
+    await allPages.waitFor();
+    await hindiOcr.getByLabel('Search Hindi OCR',{exact:true}).fill('चेतनाहीनता');
+    await hindiOcr.getByRole('button',{name:'Search Hindi OCR',exact:true}).click();
+    await hindiOcr.getByRole('button',{name:'Read PDF page 737',exact:true}).first().click();
+    await hindiOcr.getByLabel('Hindi OCR page text',{exact:true}).getByText(/चेतनाहीनता/).waitFor();
+    await page.reload();
+    await page.locator('#appView').waitFor();
+    await nav('Repertorisation');
+    await hindiOcr.getByText('Hindi repertory OCR',{exact:true}).click();
+    await allPages.waitFor();
     await nav('Patient records');
     await page.getByRole('button',{name:'Open profile',exact:true}).click();
     await page.getByRole('button',{name:'Consultation document'}).click();
@@ -412,6 +431,14 @@ const srv = http.createServer(async (req,res) => {
     assert.match(formatted, /^Chief complaint:\n\nDuration:\n\nPatient history:/);
     assert.match(formatted, /Aggravating and relieving factors:/);
     assert.equal(formatted.match(/Current medicines and allergies:/g).length, 1);
+    await historyField.fill('मुझे चेतनाहीनता है।');
+    await previewButton.click();
+    await selectSymptoms.click();
+    await checklist.getByRole('checkbox',{name:/चेतनाहीनता/}).check();
+    await findMatches.click();
+    await page.getByText('Hindi OCR matches',{exact:true}).click();
+    await page.getByText(/PDF 737 · चेतनाहीनता/).waitFor();
+    assert.equal(await result.count(),0);
     await historyField.fill(formatted.replace('Chief complaint:', 'Chief complaint: Synthetic note'));
     for (const label of ['Insert case-sheet headings', 'Insert classical case-taking headings', 'Format labelled transcript',
       'PHC case-review prompt', 'Clinician follow-up plan', 'Review status']) {
