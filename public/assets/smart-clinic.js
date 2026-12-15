@@ -286,7 +286,7 @@
   const absenceVocabulary = [
     ['Rectum', 'constipation', unsuccessfulBowelMovement],
     ['Stomach', 'appetite wanting', /भूख\s*न(?:हीं|ही)\s*(?:लग|है)|\b(?:bhookh? (?:nahi|nahin|nhi) lag\w*|no appetite|loss of appetite)\b/iu],
-    ['Stomach', 'thirstless', /प्यास\s*न(?:हीं|ही)\s*(?:लग|है)|\b(?:pyaa?s (?:nahi|nahin|nhi) lag\w*|no thirst|thirstless)\b/iu],
+    ['Stomach', 'thirstless', /प्यास\s*(?:भी\s*)?न(?:हीं|ही)\s*(?:लग|है)|\b(?:pyaa?s (?:bhi )?(?:nahi|nahin|nhi) lag\w*|no thirst|thirstless)\b/iu],
     ['Sleep', 'sleeplessness', /नींद\s*न(?:हीं|ही)\s*(?:आ|लग)|\b(?:neend (?:nahi|nahin|nhi) aa\w*|(?:cannot|can['’]t) sleep)\b/iu],
     ['Nose', 'smell lost', /(?:गंध|महक)\s*न(?:हीं|ही)\s*(?:आ|महसूस)|\b(?:loss of smell|(?:cannot|can['’]t) smell)\b/iu]
   ];
@@ -403,6 +403,8 @@
     [/सुबह|\b(?:subah|morning)\b/iu, 'morning'],
     [/शाम|\b(?:shaam|sham|evening)\b/iu, 'evening'],
   ];
+  const coughWhenLying = /लेट(?:ने\s*(?:पर|से|के बाद)|ते\s*ही)|\b(?:letne (?:par|se)|lette hi|(?:when|while|on|after) (?:i )?(?:lie|lying) down|(?:worse|worsens?|starts?) (?:when )?lying down)\b/iu;
+  const coughRelief = /कम\s*(?:हो|होती|होता|पड़)|घट|राहत|आराम|\b(?:kam ho\w*|rahat|aara?m|better|relieved?|improv\w*|eases?)\b/iu;
   const hasHead = /स[िे]र|\b(?:head|sir|seer|sar)\b/iu;
   const findTerms = (rules, text) => rules.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
   const negation = /(?:नहीं|नही|बिना)|\b(?:no|not|never|without|den(?:y|ies|ied)|nahi|nahin|nhi)\b|\b\w+n['’]t\b/iu;
@@ -504,7 +506,7 @@
       const [query] = mind;
       const qualifiers = mindQualifiers.filter(([, pattern, appliesTo]) =>
         appliesTo.includes(query) && pattern.test(text)).map(([term]) => term);
-      if (query === 'fear' && /अकेल[ेी]\s*रहने\s*से|\b(?:akel[ei] rehne se|fear of being alone|afraid of being alone)\b/iu.test(text)) {
+      if (query === 'fear' && /अकेल[ेी]\s*रहने\s*से|\b(?:akel[ei] rehne se|fear (?:of )?being alone|afraid of being alone)\b/iu.test(text)) {
         const details = qualifiers.filter(term => term !== 'alone');
         return {terms: ['fear of being alone', ...details].join(' '), chapter: 'Mind', broaderTerms: 'fear'};
       }
@@ -532,8 +534,11 @@
     }
     if (cough) {
       const qualifiers = findTerms(coughQualifiers, text);
-      return {terms: ['cough', ...qualifiers].join(' '), chapter: 'Cough',
-        ...(qualifiers.length > 1 ? {broaderTerms: ['cough', qualifiers[0]].join(' ')} : {})};
+      const lying = coughWhenLying.test(text) && !coughRelief.test(text);
+      const terms = ['cough', ...qualifiers, ...(lying ? ['lying'] : [])].join(' ');
+      const broaderTerms = lying ? ['cough', ...qualifiers.slice(0,1)].join(' ')
+        : qualifiers.length > 1 ? ['cough', qualifiers[0]].join(' ') : undefined;
+      return {terms, chapter:'Cough', ...(broaderTerms ? {broaderTerms} : {})};
     }
     if (regionalHits.length === 1) {
       const [[chapter, query]] = regionalHits;
@@ -834,14 +839,22 @@
     const lookup = usePrivateKent ? queries.flatMap(({query, chapter, broaderTerms}) =>
       [{query, chapter, limit, draft: prepareDraft}, {query: broaderTerms || '', chapter, limit}]) : [];
     const privateMatches = lookup.length ? await kentRequest('search', {queries: lookup}) : [];
-    return queries.map(({query, chapter}, index) => {
-      const terms = normalize(query).trim().split(/\s+/u);
-      const fallback = query.trim() ? usable.filter(entry =>
-        (!chapter || [entry.chapter, entry.lookupChapter].filter(Boolean).some(name => normalize(name) === normalize(chapter))) &&
-          terms.every(term => matchesRubricTerm(entry.words, term, chapter))) : [];
+    return queries.map(({query, chapter, broaderTerms}, index) => {
+      const scope = chapter ? normalize(chapter) : '';
+      const withinChapter = scope ? usable.filter(entry =>
+        [entry.chapter, entry.lookupChapter].some(name => name && normalize(name) === scope)) : usable;
+      function builtInMatches(phrase) {
+        const terms = normalize(phrase || '').match(/[\p{L}\p{M}\d]+/gu);
+        if (!terms) return [];
+        return withinChapter.filter(entry => terms.every(term => matchesRubricTerm(entry.words,term,chapter)));
+      }
+      const direct = builtInMatches(query);
       const exact = privateMatches[index * 2];
-      const broader = !exact?.total && !fallback.length && Boolean(privateMatches[index * 2 + 1]?.total);
+      const canBroaden = !exact?.total && !direct.length && Boolean(broaderTerms);
+      const broaderBuiltIn = canBroaden ? builtInMatches(broaderTerms) : [];
+      const broader = canBroaden && Boolean(privateMatches[index * 2 + 1]?.total || broaderBuiltIn.length);
       const local = broader ? privateMatches[index * 2 + 1] : exact;
+      const fallback = broader ? broaderBuiltIn : direct;
       const matches = (local?.matches || []).map(kentRubric);
       let draftRubric;
       if (prepareDraft && chapter && !broader) {

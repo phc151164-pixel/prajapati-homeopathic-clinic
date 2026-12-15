@@ -31,6 +31,10 @@ const keynotes = require(path.join(root,'docs/allen-keynotes-index.json'));
 const repertory = require(path.join(root,'docs/kent-repertory-index.json'));
 repertory.rubrics.push({id:'synthetic-ocr-sleep',chapter:'Sleep',path:['Somnambulism'],page:42,
   historicalMedicines:[{name:'Synthetic OCR-linked medicine',grade:2}]});
+repertory.rubrics.push(
+  {id:'synthetic-lying-cough',chapter:'Cough',path:['Lying'],page:44,historicalMedicines:[]},
+  {id:'synthetic-dry-cough',chapter:'Cough',path:['Dry'],page:45,historicalMedicines:[]}
+);
 const patientId = '11111111-1111-4111-8111-111111111111';
 const visitId = '22222222-2222-4222-8222-222222222222';
 const newPatientId = '33333333-3333-4333-8333-333333333333';
@@ -497,6 +501,7 @@ const srv = http.createServer(async (req,res) => {
     assert.match(await historyField.inputValue(), /My appetite is low/);
     assert.doesNotMatch(await historyField.inputValue(), /My sleep is poor/);
     await page.evaluate(() => window.phcTestAddTranscript('मुझे निद्राचार होता है।'));
+    await page.evaluate(() => window.phcTestAddTranscript('लेटने पर खाँसी बढ़ती है। रात में सूखी खाँसी आती है।'));
     await inputs.getByRole('button',{name:'Record audio',exact:true}).click();
     await page.waitForTimeout(1300);
     await page.getByRole('button',{name:'Stop recording',exact:true}).click();
@@ -504,7 +509,7 @@ const srv = http.createServer(async (req,res) => {
     const transcript = page.getByLabel('Editable transcript preview');
     assert.match(await transcript.inputValue(), /sar dard hai aur khansi bhi hai/);
     await selectSymptoms.click();
-    for (const label of [/sar dard hai/, /khansi bhi hai/, /ghutne mein dard hai/, /निद्राचार/]) {
+    for (const label of [/sar dard hai/, /khansi bhi hai/, /ghutne mein dard hai/, /निद्राचार/, /लेटने पर खाँसी/, /रात में सूखी खाँसी/]) {
       await checklist.getByRole('checkbox',{name:label}).check();
     }
     await findMatches.click();
@@ -514,6 +519,12 @@ const srv = http.createServer(async (req,res) => {
     await generated.getByText('Chapter · Head',{exact:true}).first().waitFor();
     await generated.getByText(/Hindi OCR terminology matched an indexed rubric/).waitFor();
     await generated.getByText('Chapter · Sleep',{exact:true}).waitFor();
+    const lyingCough = generated.getByRole('heading',{name:/लेटने पर खाँसी/}).locator('..');
+    await lyingCough.getByRole('button',{name:'Add Cough → Lying',exact:true}).waitFor();
+    assert.equal(await lyingCough.getByRole('button',{name:'Add Cough → Dry',exact:true}).count(),0);
+    const nightCough = generated.getByRole('heading',{name:/रात में सूखी खाँसी/}).locator('..');
+    await nightCough.getByText('Review these broader matches against the symptom.',{exact:true}).waitFor();
+    await nightCough.getByRole('button',{name:'Add Cough → Dry',exact:true}).waitFor();
     await generated.getByRole('button',{name:'Add Sleep → Somnambulism',exact:true}).click();
     await page.getByText('Find rubric in repertory',{exact:true}).click();
     await rubricSource.selectOption('Kent');

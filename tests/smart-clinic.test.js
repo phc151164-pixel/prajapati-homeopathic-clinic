@@ -309,6 +309,20 @@ test('transcript search separates additional Kent chapters and keeps unclear exc
   }
 });
 
+test('spoken qualifiers stay attached to the symptom and retain their direction', () => {
+  const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
+  for (const input of ['लेटने पर खाँसी बढ़ती है', 'letne par khansi hoti hai', 'My cough gets worse lying down']) {
+    assert.deepEqual(rubricSearchContext(input),{chapter:'Cough',terms:'cough lying',broaderTerms:'cough'});
+  }
+  assert.deepEqual(rubricSearchContext('लेटने पर खाँसी कम हो जाती है'),{chapter:'Cough',terms:'cough'});
+  assert.deepEqual(rubricSearchContext('I fear being alone at night'),{
+    chapter:'Mind',terms:'fear of being alone night',broaderTerms:'fear'
+  });
+  assert.deepEqual(transcriptExcerpts('सिर में दर्द है और प्यास भी नहीं लगती।').map(rubricSearchContext),[
+    {chapter:'Head',terms:'head pain'}, {chapter:'Stomach',terms:'thirstless'}
+  ]);
+});
+
 test('unpunctuated Hindi dictation separates abdominal pain, hand pain, bowel changes and headache', () => {
   const {transcriptExcerpts, rubricSearchContext} = require('../public/assets/smart-clinic.js');
   const excerpts = transcriptExcerpts('कभी पेट में तेज दर्द रहता है मेरे को दाहिने हाथ में दर्द है और दस्त लगते हैं ' +
