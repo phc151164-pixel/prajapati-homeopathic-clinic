@@ -35,11 +35,13 @@ const patientId = '11111111-1111-4111-8111-111111111111';
 const visitId = '22222222-2222-4222-8222-222222222222';
 const newPatientId = '33333333-3333-4333-8333-333333333333';
 const newVisitId = '44444444-4444-4444-8444-444444444444';
-let newPatient, newVisit;
+const followUpVisitId = '66666666-6666-4666-8666-666666666666';
+let newPatient, newVisit, followUpVisit, followUpDocument;
 const csp = fs.readFileSync(path.join(root, 'netlify.toml'), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)[1];
 let progress, document, signedIn = true, saarasRequests = 0;
 let saarasConfigured = false;
 const recordingId = '55555555-5555-4555-8555-555555555555';
+const followUpRecordingId = '77777777-7777-4777-8777-777777777777';
 let uploadedRecording;
 const srv = http.createServer(async (req,res) => {
   const url = new URL(req.url,'http://localhost');
@@ -81,6 +83,14 @@ const srv = http.createServer(async (req,res) => {
         return json({result:{id:newPatientId}});
       }
       if (body.action === 'visit_save') {
+        if (body.data.patient_id === patientId) {
+          assert.equal(body.data.kind, 'followup');
+          assert.equal(body.data.id, undefined);
+          assert.equal(body.data.notes, '');
+          followUpVisit = {id:followUpVisitId,visit_date:body.data.date,visit_time:body.data.time,
+            kind:body.data.kind,mode:body.data.mode,state:'planned'};
+          return json({result:{id:followUpVisitId}});
+        }
         assert.equal(body.data.patient_id, newPatientId);
         assert.equal(body.data.kind, 'new');
         assert.equal(body.data.id, undefined);
@@ -94,7 +104,8 @@ const srv = http.createServer(async (req,res) => {
         if (url.searchParams.get('patientId')===newPatientId) {
           return json({patient:newPatient,summary,visits:newVisit?[newVisit]:[]});
         }
-        return json({patient,summary,visits:[{id:visitId,visit_date:'2026-11-25',visit_time:'11:00',kind:'followup',mode:'walkin',state:'planned'}]});
+        const earlier = {id:visitId,visit_date:'2026-11-25',visit_time:'11:00',kind:'followup',mode:'walkin',state:'planned'};
+        return json({patient,summary,visits:followUpVisit ? [followUpVisit,earlier] : [earlier]});
       }
       return json({items:[],bookings:[],counts:{},stats:{},has_more:false});
     }
@@ -132,16 +143,17 @@ const srv = http.createServer(async (req,res) => {
       return json({text: saarasRequests === 1 ? 'First part' : 'Second part'});
     }
     if (section === 'consultation') return json({
-      document:url.searchParams.get('visitId')===newVisitId?null:document||null
+      document:(url.searchParams.get('visitId')===followUpVisitId ? followUpDocument :
+        url.searchParams.get('visitId')===visitId ? document : null) || null
     });
     if (section === 'previous-consultation') return json({previous: document && {...document, visit_date:'2026-11-25'}});
     if (section === 'recording') {
       if (req.method === 'POST') {
-        assert.equal(body.visitId,visitId);
+        assert.ok([visitId,followUpVisitId].includes(body.visitId));
         assert.equal(body.storageConsent,true);
         assert.ok(body.size > 0);
         assert.match(body.mime,/^audio\//);
-        return json({id:recordingId,url:'/synthetic-recording'});
+        return json({id:body.visitId===followUpVisitId?followUpRecordingId:recordingId,url:'/synthetic-recording'});
       }
       assert.equal(url.searchParams.get('id'),recordingId);
       assert.ok(document.recordings.includes(recordingId));
@@ -156,13 +168,17 @@ const srv = http.createServer(async (req,res) => {
       return json({progress});
     }
     if (body.action === 'consultation') {
-      assert.equal(body.visitId,visitId);
+      assert.ok([visitId,followUpVisitId].includes(body.visitId));
       assert.equal(body.consent,true);
       if (body.recordingId) assert.ok(uploadedRecording?.length > 20);
-      const recordings = [...(document?.recordings || []), ...(body.recordingId ? [body.recordingId] : [])];
-      document={...body,visit_id:visitId,recordings,session_details:body.session,
+      const followUp = body.visitId === followUpVisitId;
+      const prior = followUp ? followUpDocument : document;
+      const recordings = [...(prior?.recordings || []), ...(body.recordingId ? [body.recordingId] : [])];
+      const saved = {...body,visit_id:body.visitId,recordings,session_details:body.session,
         version:body.version+1,reviewed_at:body.reviewed?new Date().toISOString():null};
-      return json({document:body.reviewed ? [document] : document});
+      if (followUp) followUpDocument = saved;
+      else document = saved;
+      return json({document:body.reviewed ? [saved] : saved});
     }
     return json({error:'Unknown fixture endpoint'},404);
   }
@@ -214,7 +230,7 @@ const srv = http.createServer(async (req,res) => {
         start(track) {
           if (!this.processLocally || track?.kind !== 'audio') throw new Error('Expected a local audio track');
           window.phcTestSpeechHints = this.phrases.map(({phrase}) => phrase);
-          const result = Object.assign([{transcript: 'Chief complaint sar dard hai aur khansi bhi hai aur ghutne mein dard hai. Duration two days'}], {isFinal: true});
+          const result = Object.assign([{transcript: window.phcNextTranscript || 'Chief complaint sar dard hai aur khansi bhi hai aur ghutne mein dard hai. Duration two days'}], {isFinal: true});
           this.onresult({resultIndex: 0, results: [result]});
           window.phcTestAddTranscript = text => {
             const result = Object.assign([{transcript:text}], {isFinal:true});
@@ -495,7 +511,9 @@ const srv = http.createServer(async (req,res) => {
     await page.getByRole('heading',{name:/ghutne mein dard hai/}).waitFor();
     const generated = page.getByRole('heading',{name:'Matching rubrics',exact:true}).locator('..');
     await generated.getByRole('button',{name:/^Add Head →/}).first().waitFor();
+    await generated.getByText('Chapter · Head',{exact:true}).first().waitFor();
     await generated.getByText(/Hindi OCR terminology matched an indexed rubric/).waitFor();
+    await generated.getByText('Chapter · Sleep',{exact:true}).waitFor();
     await generated.getByRole('button',{name:'Add Sleep → Somnambulism',exact:true}).click();
     await page.getByText('Find rubric in repertory',{exact:true}).click();
     await rubricSource.selectOption('Kent');
@@ -689,7 +707,14 @@ const srv = http.createServer(async (req,res) => {
       await row.getByLabel('Duration (days)',{exact:true}).fill(String(days));
     }
     await page.getByLabel('Follow-up date',{exact:true}).fill('2026-12-18');
+    const automaticPdf = page.waitForEvent('download');
     await page.getByRole('button',{name:'Save reviewed consultation',exact:true}).click();
+    const downloadedPdf = await automaticPdf;
+    assert.equal(downloadedPdf.suggestedFilename(),'PHC-prescription-PHC-000001-2026-11-25.pdf');
+    const pdfContents = fs.readFileSync(await downloadedPdf.path());
+    assert.equal(pdfContents.subarray(0,8).toString(),'%PDF-1.4');
+    assert.match(pdfContents.subarray(-100).toString(),/startxref\n[0-9]+\n%%EOF/u);
+    if (process.env.PHC_TEST_PDF_FILE) fs.writeFileSync(process.env.PHC_TEST_PDF_FILE,pdfContents);
     await page.locator('#editor').waitFor({state:'hidden'});
     assert.ok(document.reviewed_at);
     assert.match(document.history, /Onset and duration: two days/);
@@ -742,6 +767,9 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.getByLabel('Follow-up date',{exact:true}).inputValue(),'2026-12-18');
     const printRx = page.getByRole('button',{name:'Print prescription',exact:true});
     await page.setViewportSize({width:390,height:844});
+    const mobilePdf = page.waitForEvent('download');
+    await page.getByRole('button',{name:'Download saved prescription PDF',exact:true}).click();
+    assert.equal((await mobilePdf).suggestedFilename(),downloadedPdf.suggestedFilename());
     await page.getByLabel('Follow-up date',{exact:true}).scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#editorFields').evaluate(element => element.scrollWidth <= element.clientWidth),true);
     const reviewedVersion = document.version;
@@ -811,6 +839,34 @@ const srv = http.createServer(async (req,res) => {
     await page.emulateMedia({media:'screen'});
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     assert.equal(await page.title(),'Doctor Dashboard · PHC');
+    const previousConsultation = document;
+    await page.getByRole('button',{name:'Start new follow-up',exact:true}).click();
+    await page.getByRole('heading',{name:'New follow-up visit',exact:true}).waitFor();
+    await page.getByLabel('Visit / follow-up date',{exact:true}).fill('2026-12-18');
+    await page.getByRole('button',{name:'Save changes',exact:true}).click();
+    await page.getByRole('heading',{name:'Follow-up case',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/Play saved recording/}).count(),0);
+    assert.equal(await page.getByLabel('Medicine name',{exact:true}).count(),0);
+    assert.equal(await page.getByLabel('Follow-up date',{exact:true}).inputValue(),'');
+    await previewButton.click();
+    assert.equal(await transcript.inputValue(),'');
+    await page.getByText('Previous consultation for comparison',{exact:true}).click();
+    await page.getByText('Previous transcript',{exact:true}).click();
+    await prior.getByText(/ghutne mein dard/).first().waitFor();
+    await page.evaluate(() => { window.phcNextTranscript = 'Follow-up only. मुझे अब खाँसी है।'; });
+    await combinedConsent.check();
+    await page.getByRole('button',{name:'Start recording',exact:true}).click();
+    await page.waitForFunction(() => document.querySelector('textarea[maxlength="75000"]').value.includes('Follow-up only'));
+    await page.waitForTimeout(1300);
+    await page.getByRole('button',{name:'Stop recording',exact:true}).click();
+    await page.locator('audio[src^="blob:"]').waitFor();
+    await page.getByRole('button',{name:'Save reviewed consultation',exact:true}).click();
+    await page.locator('#editor').waitFor({state:'hidden'});
+    assert.equal(document,previousConsultation);
+    assert.equal(followUpDocument.visit_id,followUpVisitId);
+    assert.deepEqual(followUpDocument.prescription,[]);
+    assert.deepEqual(followUpDocument.recordings,[followUpRecordingId]);
+    assert.equal(followUpDocument.session_details.transcript,'Follow-up only. मुझे अब खाँसी है।');
     await page.setViewportSize({width:1440,height:1000});
     await page.evaluate(()=>navigator.serviceWorker.ready);
     assert.deepEqual(await page.evaluate(()=>caches.keys()),[]);
@@ -856,6 +912,6 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.locator('#smartLibraryNav').isVisible(),false);
     assert.equal((await page.request.get(new URL('/.netlify/functions/smart-clinic?section=library', page.url()).href)).status(), 401);
     assert.deepEqual(errors,[]);
-    process.stdout.write('Chromium desktop + 390px smoke passed: three input modes, translation popup, staged rubric selection, ranked results, private index, recording, reviewed save, print and logout.\n');
+    process.stdout.write('Chromium desktop + 390px smoke passed: input modes, translation, chapter-first rubrics, private index, fresh follow-up recording and transcript, reviewed save, PDF download, print and logout.\n');
   } finally {await browser.close();srv.close();}
 })().catch(error=>{console.error(error);srv.close();process.exitCode=1;});

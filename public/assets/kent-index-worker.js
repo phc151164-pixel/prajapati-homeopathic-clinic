@@ -165,6 +165,20 @@ function chapters() {
     .sort((a, b) => a.chapter.localeCompare(b.chapter));
 }
 
+function chaptersForQueries(queries) {
+  return queries.map(query => {
+    const terms = [...new Set(normalize(query).match(/[\p{L}\p{M}\d]+/gu) || [])];
+    if (!terms.length || !rubrics) return [];
+    const matches = new Map();
+    for (const {rubric, words} of rubrics.values()) {
+      if (terms.every(term => words.includes(term))) {
+        matches.set(rubric.chapter, (matches.get(rubric.chapter) || 0) + 1);
+      }
+    }
+    return [...matches].map(([chapter, count]) => ({chapter, count}));
+  });
+}
+
 function browse({chapter, offset, path = []}) {
   if (typeof chapter !== 'string' || !Number.isInteger(offset) || offset < 0) {
     throw Error('Choose a Kent chapter and a valid page.');
@@ -232,6 +246,7 @@ async function handle(message) {
       return {count: rubrics.size};
     }
     case 'search': return search(message.queries);
+    case 'search-chapters': return chaptersForQueries(message.queries);
     case 'chapters': return chapters();
     case 'browse': return browse(message);
     case 'details': return details(message.rubricId);

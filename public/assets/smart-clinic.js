@@ -790,7 +790,7 @@
   function openKent() {
     if (!kentAccount || !window.DecompressionStream || !window.indexedDB || !window.Worker) return Promise.resolve();
     if (kentReady) return kentReady;
-    const worker = new Worker('/assets/kent-index-worker.js?v=8');
+    const worker = new Worker('/assets/kent-index-worker.js?v=9');
     kentWorker = worker;
     worker.onmessage = ({data}) => {
       const pending = kentPending.get(data.id);
@@ -862,6 +862,44 @@
         matches: draftRubric ? [draftRubric, ...ordered.filter(entry => entry.id !== draftRubric.id)].slice(0, limit)
           : ordered.slice(0, limit), draftRubric};
     });
+  }
+
+  async function chapterFirstMatches(entries, queries, sources) {
+    await openKent().catch(() => {});
+    const useKent = kentCount > 0 && sources.includes('Kent');
+    const unscoped = queries.map(({query, chapter}) => chapter ? '' : query.trim());
+    const candidates = useKent && unscoped.some(Boolean)
+      ? await kentRequest('search-chapters', {queries:unscoped}).catch(() => []) : [];
+    const builtIn = entries.filter(entry => sources.includes(entry.source) && (!useKent || entry.source !== 'Kent'));
+    const chapterLists = queries.map(({chapter}, index) => {
+      if (chapter) return [chapter];
+      if (!unscoped[index]) return [];
+      const terms = normalize(unscoped[index]).match(/[\p{L}\p{M}\d]+/gu) || [];
+      if (!terms.length) return [];
+      const counts = new Map();
+      function count(name, amount) {
+        const key = normalize(name);
+        const row = counts.get(key) || {name, count:0};
+        row.count += amount;
+        counts.set(key,row);
+      }
+      for (const {chapter: name, count: amount} of candidates[index] || []) count(name,amount);
+      for (const entry of builtIn) {
+        if (terms.every(term => matchesRubricTerm(entry.words,term,entry.chapter))) count(entry.lookupChapter || entry.chapter,1);
+      }
+      return [...counts.values()].sort((a,b) => b.count - a.count || a.name.localeCompare(b.name))
+        .slice(0,3).map(row => row.name);
+    });
+    const scoped = queries.flatMap((query, index) => (query.query.trim() ? chapterLists[index] : [])
+      .map(chapter => ({...query, chapter, index})));
+    const found = await historicalMatches(entries,scoped,5,sources,true);
+    const results = chapterLists.map(chapters => ({chapters,matches:[],broader:false}));
+    found.forEach((lookup, position) => {
+      const result = results[scoped[position].index];
+      result.matches.push(...lookup.matches);
+      result.broader ||= lookup.broader;
+    });
+    return results;
   }
 
   function studyEntries({repertory, boericke, sourceRubrics = []}) {
@@ -1264,7 +1302,46 @@
       pick, status, potencies, biochemicPotencies, rows, date);
 
     const printButton = action('Print prescription', () => ui.submitEditor(printButton));
-    panel.append(printButton);
+    let savedPrescription = saved;
+    const downloadButton = action('Download saved prescription PDF', async () => {
+      downloadButton.disabled = true;
+      try { await download(savedPrescription); }
+      catch { ui.message('Could not download the saved PDF. Try again or use Print prescription.', true, 'editorMessage'); }
+      finally { downloadButton.disabled = false; }
+    });
+    function setSavedPrescription(record) {
+      savedPrescription = record;
+      downloadButton.hidden = !record?.reviewed_at || !record.prescription?.length;
+    }
+    setSavedPrescription(saved);
+    panel.append(printButton, downloadButton);
+    async function download(record) {
+      if (!record?.reviewed_at || !record.prescription?.length) throw Error('No saved prescription to download.');
+      const logo = node('img');
+      logo.src = '/assets/phc-logo.webp';
+      await logo.decode().catch(() => {});
+      const hasQuantity = record.prescription.some(prescriptionQuantity);
+      const blob = await window.PHCPrescriptionPdf.build({
+        patientName: visit.patientName, patientCode: visit.patientCode, date: visit.visit_date,
+        followUp: record.follow_up_on, followUpNotes: record.follow_up, logo,
+        labels: ['Medicine', 'Potency', ...(hasQuantity ? ['Quantity'] : []), 'Days', 'Directions'],
+        rows: record.prescription.map(entry => [
+          [entry.name, entry.category && entry.category !== 'medicine' ? prescriptionCategories.get(entry.category) : '']
+            .filter(Boolean).join('\n'),
+          entry.potency || '—', ...(hasQuantity ? [quantityText(prescriptionQuantity(entry)) || '—'] : []),
+          entry.days, entry.directions || '—'
+        ])
+      });
+      if (!panel.isConnected) return;
+      const link = node('a');
+      const url = URL.createObjectURL(blob);
+      link.href = url;
+      link.download = ['PHC-prescription', visit.patientCode, visit.visit_date].filter(Boolean).join('-') + '.pdf';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
     async function print(documentRecord) {
       const logo = node('img');
       logo.src = '/assets/phc-logo.webp';
@@ -1337,7 +1414,7 @@
       }, {once: true});
       window.print();
     }
-    return {panel, print, printButton, updateChoices, values: () => Array.from(controls.values(), ({
+    return {panel, print, printButton, download, setSavedPrescription, updateChoices, values: () => Array.from(controls.values(), ({
       category, nameInput, strengthInput, daysInput, timing, quantity
     }) => ({
       name: nameInput.value.trim(), potency: category === 'mother-tincture' ? '' : strengthInput.value.trim(),
@@ -1592,7 +1669,7 @@
       const checked = found.filter(entry => entry.checked);
       if (!checked.length) return;
       matchList.replaceChildren();
-      matchStatus.textContent = 'Finding matching rubrics…';
+      matchStatus.textContent = 'Finding chapters and rubrics…';
       matches.hidden = false;
       selected.box.hidden = false;
       finder.box.hidden = false;
@@ -1604,17 +1681,17 @@
           const group = checked.slice(i, i + 20);
           const hindiQueries = group.map(({excerpt}) => /\p{Script=Devanagari}/u.test(excerpt) ? excerpt : '');
           const [batch, hindiMatches] = await Promise.all([
-            historicalMatches(entries, group.map(({terms, chapter, broaderTerms}) => ({
+            chapterFirstMatches(entries, group.map(({terms, chapter, broaderTerms}) => ({
               query:terms, chapter, broaderTerms
-            })), 5, sources, true),
+            })), sources),
             hindiQueries.some(Boolean) ? findHindiOcr(hindiQueries, true).catch(() => []) : []
           ]);
           if (version !== matchVersion || !box.isConnected) return;
           const ocrQueries = hindiMatches.flatMap(({matches}, index) => batch[index].matches.length ? [] :
-            [...new Set(matches.map(match => match.english).filter(Boolean))].map(query => ({index, query})));
+            [...new Set(matches.map(match => match.english).filter(Boolean))].map(query => ({index, query, chapter:group[index].chapter})));
           const fromOcr = new Set();
           if (ocrQueries.length) {
-            const lookedUp = await historicalMatches(entries, ocrQueries, 5, sources).catch(() => []);
+            const lookedUp = await chapterFirstMatches(entries, ocrQueries, sources).catch(() => []);
             if (version !== matchVersion || !box.isConnected) return;
             for (const [position, {index, query}] of ocrQueries.entries()) {
               const terms = normalize(query).match(/[a-z]+/gu) || [];
@@ -1622,6 +1699,7 @@
                 const termsInLabel = new Set(normalize(entry.label).match(/[a-z]+/gu));
                 if (terms.every(term => termsInLabel.has(term))) {
                   batch[index].matches.push(entry);
+                  batch[index].chapters.push(entry.chapter);
                   fromOcr.add(index);
                 }
               }
@@ -1630,6 +1708,8 @@
           for (const [index, candidate] of group.entries()) {
             const result = node('section');
             result.append(node('h4', candidate.excerpt));
+            const chapters = [...new Set(batch[index].chapters)];
+            result.append(node('p', chapters.length ? 'Chapter · ' + chapters.join(' / ') : 'Chapter needs review'));
             const list = node('ul');
             list.className = 'phc-rubric-list';
             const paths = new Set();
@@ -1859,12 +1939,16 @@
       casePanel.className = 'phc-consultation-panel';
       casePanel.append(ui.el('h3', 'Case notes'), observationsField, reviewNotice, oldPrescription, prescription.panel);
       const panels = [audioPanel, casePanel];
-      let pendingAudio;
+      let pendingAudio, committedAudio;
       const getAudio = () => recorder.currentAudio?.() || (consent.granted() && upload.currentAudio());
-      const hasUnsavedAudio = () => Boolean(recorder.isCapturing?.() || getAudio());
+      const unsavedAudio = () => {
+        const file = getAudio();
+        return file === committedAudio ? undefined : file;
+      };
+      const hasUnsavedAudio = () => Boolean(recorder.isCapturing?.() || unsavedAudio());
       let initialPrescription = JSON.stringify(prescription.values());
       const followUpDate = prescription.panel.querySelector('input[name="follow_up_on"]');
-      ui.modal('Consultation document', [consent.box, shortcuts, ...panels], async (values, submitter) => {
+      ui.modal(visit.kind === 'followup' ? 'Follow-up case' : 'Consultation document', [consent.box, shortcuts, ...panels], async (values, submitter) => {
         const printing = submitter === prescription.printButton;
         const items = prescription.values();
         if (printing) {
@@ -1883,7 +1967,7 @@
         if (recorder.isCapturing?.()) throw Error('Stop the recording before saving this visit.');
         const historyText = historyWithoutEmptyHeadings(values.history);
         if (historyText.length > 3000) throw Error('Keep patient history within 3,000 characters before saving.');
-        const file = getAudio();
+        const file = unsavedAudio();
         if (items.some(item => !item.name || requiresPotency(item.category) && !item.potency)) {
           throw Error('Enter a name for each item and a potency for medicine or biochemical salts.');
         }
@@ -1922,14 +2006,24 @@
           consent: true,
           reviewed: true
         });
+        const record = Array.isArray(result.document) ? result.document[0] : result.document;
+        if (record?.version) {
+          saved = record;
+          initialPrescription = JSON.stringify(items);
+          if (file) committedAudio = file;
+          prescription.setSavedPrescription(record);
+        }
         if (printing) {
-          const record = Array.isArray(result.document) ? result.document[0] : result.document;
-          if (record?.version) saved = record;
           if (!record?.reviewed_at || !record.prescription?.length) {
             throw Error('Consultation saved. Reopen the reviewed consultation to print its prescription.');
           }
-          initialPrescription = JSON.stringify(items);
           await prescription.print(record);
+        } else if (items.length) {
+          try { await prescription.download(record); }
+          catch {
+            ui.message('Consultation saved. Use Download saved prescription PDF or Print prescription to get a copy.', true, 'editorMessage');
+            return false;
+          }
         }
       }, {workspace: true, beforeClose: () => {
         const edited = historyWithoutEmptyHeadings(history.value) !== historyWithoutEmptyHeadings(saved?.history || '') ||
