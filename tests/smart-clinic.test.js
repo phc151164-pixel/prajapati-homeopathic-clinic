@@ -24,6 +24,27 @@ test('case sheet recognizes explicit headings and preserves unclassified wording
   assert.equal(draftChart('Follow-up: keep wording unchanged'), 'Follow-up: keep wording unchanged');
 });
 
+test('structured excerpts retain explicit speaker, combined symptoms and the direction of a modality', () => {
+  const {caseEvidence} = require('../public/assets/smart-clinic.js');
+  const before = 'मल त्याग से पहले चिड़चिड़ापन और रोना, उसके बाद शांत हो जाती है';
+  const items = caseEvidence([
+    'Clinician: दर्द और खाँसी है?',
+    'Attendant: ' + before + '।',
+    'Patient: दिन और रात दोनों समय खाँसी आती है।',
+    'Patient: डरकर नींद से उठता है और मां से चिपक जाता है।',
+    'Patient: खाँसी नहीं है।'
+  ].join('\n'));
+  assert.deepEqual(items.map(({speaker,group,chapter,terms,timing,relief}) => [speaker,group,chapter,terms,timing,relief]),[
+    ['Attendant','Mind','Mind','irritability stool before','Before stool','After stool'],
+    ['Attendant','Mind','Mind','weeping stool before','Before stool','After stool'],
+    ['Patient','Particulars','Cough','cough daytime night','Day and night',undefined],
+    ['Patient','Mind','Mind','clinging',undefined,undefined],
+    ['Patient','Generals','Sleep','waking fright',undefined,undefined]
+  ]);
+  assert.equal(items[0].excerpt,before);
+  assert.equal(items[1].excerpt,before);
+});
+
 test('patient history starts with spaced headings and saves only populated sections', () => {
   const blank = historyWithHeadings('');
   assert.equal(blank.split('\n\n').length, 11);
@@ -87,7 +108,14 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
       return Response.json([{medicines: [{name: 'Synthetic catalog medicine', text: 'Historical text'}]}]);
     }
     if (url.pathname.endsWith('/phc_visits')) return Response.json([{id:visit}]);
-    if (url.pathname.endsWith('/phc_consultation_documents')) return Response.json([{recordings:[recordingId]}]);
+    if (url.pathname.endsWith('/phc_consultation_documents')) {
+      if (url.searchParams.has('phc_visits.patient_id')) {
+        assert.equal(url.searchParams.get('phc_visits.patient_id'),'eq.' + visit);
+        assert.match(url.searchParams.get('or'),/session_details->>transcript\.ilike\."\*खाँसी\*"/u);
+        return Response.json([{visit_id:visit,reviewed_at:'2026-12-15',phc_visits:{visit_date:'2026-12-15',kind:'followup'}}]);
+      }
+      return Response.json([{recordings:[recordingId]}]);
+    }
     if (url.pathname.startsWith('/storage/v1/object/')) {
       const tokenized = url.pathname.slice('/storage/v1'.length) + '?token=synthetic';
       return Response.json(url.pathname.includes('/upload/sign/') ? {url:tokenized} : {signedURL:tokenized});
@@ -147,6 +175,14 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
 
     const consultation = {action: 'consultation', visitId: visit, version: 0, consent: false,
       reviewed: false, history: 'Synthetic only', observations: '', follow_up: '', actor: visit};
+    const search = {action:'search_history',patientId:visit,term:'खाँसी'};
+    assert.equal((await handler(event('POST',{},search,{cookie:''}))).statusCode,401);
+    assert.equal((await handler(event('POST',{},{...search,term:'"),visit_id.eq.1'}))).statusCode,400);
+    const historySearch = await handler(event('POST',{},search));
+    assert.equal(historySearch.statusCode,200);
+    assert.deepEqual(JSON.parse(historySearch.body),{
+      items:[{id:visit,visit_date:'2026-12-15',kind:'followup',reviewed:true}],truncated:false
+    });
     assert.equal((await handler(event('POST', {}, consultation))).statusCode, 400);
     assert.equal((await handler(event('POST', {}, {...consultation, consent: true}))).statusCode, 200);
     assert.equal(JSON.parse(requests.at(-1).options.body).p_actor, doctor);
@@ -160,6 +196,16 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     assert.doesNotMatch(JSON.stringify(names), /Historical text/);
     const prescription = [{name:' Synthetic catalog medicine ', potency:'Test potency', days:3, directions:''}];
     const rx = {...consultation, history:'', consent:true, prescription, follow_up_on:'2026-12-18'};
+    const reviewedSession = {transcript:'मुझे खाँसी है।',sources:['Kent','Boericke'],rubrics:[{
+      label:'Cough → Night',source:'Kent',pageLabel:'PDF page 12',weight:2,pinned:true,
+      evidence:{excerpt:'मुझे खाँसी है',speaker:'Patient',group:'Particulars',terms:'cough night'}
+    }]};
+    assert.equal((await handler(event('POST',{}, {...rx,session:reviewedSession,recordingId:null}))).statusCode,200);
+    assert.deepEqual(JSON.parse(requests.at(-1).options.body).p_session,reviewedSession);
+    for (const overrides of [{weight:8},{evidence:{excerpt:'x'.repeat(601),group:'Mind'}}]) {
+      const invalid = {...reviewedSession,rubrics:[{...reviewedSession.rubrics[0],...overrides}]};
+      assert.equal((await handler(event('POST',{}, {...rx,session:invalid,recordingId:null}))).statusCode,400);
+    }
     assert.equal((await handler(event('POST', {}, rx))).statusCode, 200);
     assert.match(requests.at(-1).url.pathname, /phc_save_consultation_prescription$/);
     const rpc = JSON.parse(requests.at(-1).options.body);

@@ -33,11 +33,25 @@ async function signAudio(route, file, upload) {
   return origin + storageRoute + relative;
 }
 
+function validEvidence(evidence) {
+  if (evidence === undefined) return true;
+  return evidence && typeof evidence.excerpt === 'string' && evidence.excerpt.trim().length > 0 &&
+    ['Mind','Generals','Particulars','Needs review'].includes(evidence.group) &&
+    Object.entries({excerpt:600,speaker:50,terms:160,timing:100,relief:100,aggravation:100}).every(([field,limit]) =>
+      evidence[field] === undefined || typeof evidence[field] === 'string' &&
+      evidence[field].length <= limit && !evidence[field].includes('\u0000'));
+}
+
 function validSession(session) {
   return session && typeof session.transcript === 'string' && session.transcript.length <= 75000 &&
     !session.transcript.includes('\u0000') && Array.isArray(session.rubrics) && session.rubrics.length <= 100 &&
+    (session.sources === undefined || Array.isArray(session.sources) && session.sources.length >= 1 && session.sources.length <= 2 &&
+      new Set(session.sources).size === session.sources.length && session.sources.every(source =>
+        ['Kent','Boericke','Bönninghausen','Boger','Gentry','Knerr'].includes(source))) &&
     session.rubrics.every(rubric => [rubric?.label, rubric?.source, rubric?.pageLabel].every((value, index) =>
-      typeof value === 'string' && value.length > 0 && value.length <= [600, 80, 80][index] && !value.includes('\u0000')));
+      typeof value === 'string' && value.length > 0 && value.length <= [600, 80, 80][index] && !value.includes('\u0000')) &&
+      (rubric.weight === undefined || [1,2,3].includes(rubric.weight)) &&
+      (rubric.pinned === undefined || typeof rubric.pinned === 'boolean') && validEvidence(rubric.evidence));
 }
 const referenceMedicineNames = [repertory, boericke, ...sourceRubrics].flatMap(index =>
   index.rubrics.flatMap(rubric => (rubric.historicalMedicines || []).map(medicine => medicine.name)));
@@ -204,6 +218,21 @@ exports.handler = async event => {
       }
       return json(200, {count: medicines.length});
     }
+    if (body.action === 'search_history') {
+      const term = typeof body.term === 'string' ? body.term.trim() : '';
+      if (!uuid.test(body.patientId || '') || !/^[\p{L}\p{M}\p{N} .’'-]{2,80}$/u.test(term)) {
+        return json(400,{error:'Enter a search phrase of 2–80 letters or numbers.'});
+      }
+      const filter = new URLSearchParams({
+        select:'visit_id,reviewed_at,phc_visits!inner(visit_date,visit_time,kind,mode)',
+        'phc_visits.patient_id':'eq.' + body.patientId,
+        or:'(history.ilike."*' + term + '*",observations.ilike."*' + term + '*",session_details->>transcript.ilike."*' + term + '*")',
+        order:'phc_visits(visit_date).desc,phc_visits(visit_time).desc,visit_id.desc',limit:'31'
+      });
+      const rows = await supa('phc_consultation_documents?' + filter);
+      return json(200,{items:rows.slice(0,30).map(row => ({id:row.visit_id,...row.phc_visits,reviewed:!!row.reviewed_at})),
+        truncated:rows.length > 30});
+    }
     if (body.action === 'consultation' && typeof body.visitId === 'string' && uuid.test(body.visitId)
       && Number.isInteger(body.version) && body.version >= 0 && body.version < 2147483647
       && body.consent === true && typeof body.reviewed === 'boolean'
@@ -217,8 +246,13 @@ exports.handler = async event => {
               !uuid.test(body.recordingId) || body.storageConsent !== true))) {
           return json(400, {error:'Check the transcript, confirmed rubrics and audio storage consent.'});
         }
-        details.p_session = {transcript: body.session.transcript.trim(), rubrics: body.session.rubrics.map(
-          ({label, source, pageLabel}) => ({label, source, pageLabel}))};
+        const {transcript, sources, rubrics} = body.session;
+        details.p_session = {transcript:transcript.trim(), ...(sources ? {sources} : {}), rubrics:rubrics.map(
+          ({label, source, pageLabel, weight, pinned, evidence}) => ({label,source,pageLabel,
+            ...(weight > 1 ? {weight} : {}), ...(pinned ? {pinned} : {}),
+            ...(evidence ? {evidence:Object.fromEntries(['excerpt','speaker','group','terms','timing','relief','aggravation']
+              .filter(field => typeof evidence[field] === 'string').map(field => [field,evidence[field]]))} : {})
+          }))};
         details.p_recording = body.recordingId;
       }
       if (structured) {

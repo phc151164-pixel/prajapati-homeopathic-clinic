@@ -151,6 +151,11 @@ const srv = http.createServer(async (req,res) => {
         url.searchParams.get('visitId')===visitId ? document : null) || null
     });
     if (section === 'previous-consultation') return json({previous: document && {...document, visit_date:'2026-11-25'}});
+    if (body.action === 'search_history') {
+      assert.equal(body.patientId,patientId);
+      assert.equal(body.term,'ghutne mein dard');
+      return json({items:[{id:visitId,visit_date:'2026-11-25',visit_time:'11:00',kind:'followup',mode:'walkin',reviewed:true}]});
+    }
     if (section === 'recording') {
       if (req.method === 'POST') {
         assert.ok([visitId,followUpVisitId].includes(body.visitId));
@@ -513,6 +518,9 @@ const srv = http.createServer(async (req,res) => {
     await page.locator('audio[src^="blob:"]').waitFor();
     const transcript = page.getByLabel('Editable transcript preview');
     assert.match(await transcript.inputValue(), /sar dard hai aur khansi bhi hai/);
+    await page.getByRole('button',{name:'Find rubrics from this case',exact:true}).click();
+    await page.getByRole('heading',{name:'Matching rubrics',exact:true}).waitFor();
+    await page.getByRole('heading',{name:/लेटने पर खाँसी/}).waitFor();
     await selectSymptoms.click();
     for (const label of [/sar dard hai/, /khansi bhi hai/, /ghutne mein dard hai/, /निद्राचार/, /लेटने पर खाँसी/, /रात में सूखी खाँसी/]) {
       await checklist.getByRole('checkbox',{name:label}).check();
@@ -527,6 +535,12 @@ const srv = http.createServer(async (req,res) => {
     const lyingCough = generated.getByRole('heading',{name:/लेटने पर खाँसी/}).locator('..');
     await lyingCough.getByRole('button',{name:'Add Cough → Lying',exact:true}).waitFor();
     assert.equal(await lyingCough.getByRole('button',{name:'Add Cough → Dry',exact:true}).count(),0);
+    await lyingCough.getByRole('button',{name:'Add Cough → Lying',exact:true}).click();
+    const traced = page.getByRole('button',{name:'Remove Cough → Lying',exact:true}).locator('../..');
+    await traced.getByText('Why this rubric was suggested',{exact:true}).click();
+    await traced.getByText('लेटने पर खाँसी बढ़ती है',{exact:true}).waitFor();
+    await traced.getByRole('button',{name:'Open source wording',exact:true}).click();
+    assert.match(await transcript.evaluate(input => input.value.slice(input.selectionStart,input.selectionEnd)),/लेटने पर खाँसी/);
     const nightCough = generated.getByRole('heading',{name:/रात में सूखी खाँसी/}).locator('..');
     await nightCough.getByText('Review these broader matches against the symptom.',{exact:true}).waitFor();
     await nightCough.getByRole('button',{name:'Add Cough → Dry',exact:true}).waitFor();
@@ -538,6 +552,13 @@ const srv = http.createServer(async (req,res) => {
     const direct = page.getByRole('button',{name:'Add ' + pressingRubric,exact:true}).last();
     await direct.click();
     await showResult.click();
+    await page.getByText('Compare rubric grades',{exact:true}).click();
+    const comparison = page.getByRole('table',{name:'Repertory grade comparison',exact:true});
+    await comparison.getByRole('row',{name:/Head → Pain → Pressing → Coughing/}).waitFor();
+    await page.getByLabel('Weight for ' + pressingRubric,{exact:true}).selectOption('2');
+    await comparison.getByText(/Weight ×2/).waitFor();
+    await page.getByLabel('Weight for ' + pressingRubric,{exact:true}).selectOption('1');
+    await page.getByText('Compare rubric grades',{exact:true}).click();
     await result.getByRole('row',{name:/Synthetic OCR-linked medicine 1 2/}).waitFor();
     await page.getByRole('button',{name:'Remove Sleep → Somnambulism',exact:true}).click();
     const medicinePicker = page.getByLabel('Select medicine',{exact:true});
@@ -750,6 +771,20 @@ const srv = http.createServer(async (req,res) => {
     await showResult.click();
     await result.getByRole('cell',{name:'3',exact:true}).waitFor();
     assert.ok(document.session_details.rubrics.some(rubric => rubric.label === pressingRubric && rubric.source === 'Kent'));
+    assert.equal(document.session_details.rubrics.find(rubric => rubric.label === 'Cough → Lying').evidence.excerpt,
+      'लेटने पर खाँसी बढ़ती है');
+    assert.deepEqual(document.session_details.sources,['Kent','Boericke']);
+    await page.getByText('Case record and PDF',{exact:true}).click();
+    for (const [name, filename] of [
+      ['Download full case PDF','PHC-case-report-PHC-000001-2026-11-25.pdf'],
+      ['Download repertory comparison PDF','PHC-repertory-comparison-PHC-000001-2026-11-25.pdf']
+    ]) {
+      const started = page.waitForEvent('download');
+      await page.getByRole('button',{name,exact:true}).click();
+      const download = await started;
+      assert.equal(download.suggestedFilename(),filename);
+      assert.equal(fs.readFileSync(await download.path()).subarray(0,8).toString(),'%PDF-1.4');
+    }
 
     const audioResponse = page.waitForResponse(response => response.url().endsWith('/synthetic-recording') && response.ok());
     await page.getByRole('button',{name:'Play saved recording 1',exact:true}).click();
@@ -856,6 +891,12 @@ const srv = http.createServer(async (req,res) => {
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     assert.equal(await page.title(),'Doctor Dashboard · PHC');
     const previousConsultation = document;
+    await page.getByText('Search this patient’s case history',{exact:true}).click();
+    await page.getByLabel('Search notes and transcripts',{exact:true}).fill('ghutne mein dard');
+    await page.getByRole('button',{name:'Search case history',exact:true}).click();
+    await page.getByRole('button',{name:'Open matching visit',exact:true}).click();
+    await page.getByRole('heading',{name:'Follow-up case',exact:true}).waitFor();
+    await page.locator('#closeEditor').click();
     await page.getByRole('button',{name:'Start new follow-up',exact:true}).click();
     await page.getByRole('heading',{name:'New follow-up visit',exact:true}).waitFor();
     await page.getByLabel('Visit / follow-up date',{exact:true}).fill('2026-12-18');
@@ -910,7 +951,8 @@ const srv = http.createServer(async (req,res) => {
         await mobile.getByRole('button',{name:'Add Ear → NOISES in → ringing',exact:true}).click();
         await mobile.getByRole('row',{name:/Synthetic ear entry 1 2/}).waitFor();
       }
-      assert.equal(await mobile.getByText(/Private Kent index|PDF page \d/).count(),0);
+      assert.equal(await mobile.getByText(/Private Kent index/).count(),0);
+      await mobile.locator('.phc-review-rubric').getByText(/Kent · PDF page \d/).first().waitFor();
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth),390);
       await mobile.reload();
       await mobile.locator('#dashboardMenu > summary').click();

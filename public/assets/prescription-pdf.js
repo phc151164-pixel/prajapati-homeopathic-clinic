@@ -48,7 +48,8 @@
     return new Blob(parts, {type:'application/pdf'});
   }
 
-  async function build({patientName, patientCode, date, followUp, followUpNotes, labels, rows, logo}) {
+  async function build({patientName, patientCode, date, followUp, followUpNotes, labels = [], rows = [], logo,
+    title = 'Prescription', sections = [], comparison}) {
     const canvas = document.createElement('canvas');
     canvas.width = width * scale;
     canvas.height = height * scale;
@@ -58,7 +59,7 @@
     context.textBaseline = 'top';
     const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
     const images = [];
-    const columns = labels.includes('Quantity') ? [132, 62, 68, 36, 225] : [151, 66, 39, 267];
+    const prescriptionColumns = labels.includes('Quantity') ? [132,62,68,36,225] : [151,66,39,267];
     let y;
     function font(size, bold = false) {
       context.font = (bold ? '700 ' : '400 ') + size + 'px system-ui, "Noto Sans Devanagari", sans-serif';
@@ -103,7 +104,7 @@
         font(size,true);
         text(label, (width - context.measureText(label).width) / 2, top, size, true, color);
       }
-      text('Prescription',margin,145,17,true,green);
+      text(title,margin,145,17,true,green);
       y = 176;
       if (patientName) {
         font(11,true);
@@ -121,12 +122,25 @@
       if (patientCode || date) y += 16;
       y += 10;
     }
-    function tableHeader() {
-      context.fillStyle = green;
-      context.fillRect(margin,y,contentWidth,24);
+    function rowLines(row, columns, header) {
+      font(header ? 10 : 11,header);
+      return row.map((value,i) => wrap(value,columns[i] - 14));
+    }
+    const heightOf = cells => Math.max(...cells.map(lines => lines.length)) * 16 + 12;
+    function drawRow(cells, columns, header = false) {
+      const rowHeight = heightOf(cells);
+      if (header) {
+        context.fillStyle = green;
+        context.fillRect(margin,y,contentWidth,rowHeight);
+      }
+      context.strokeStyle = '#c5d5cc';
       let x = margin;
-      labels.forEach((label,i) => { text(label,x+7,y+6,10,true,'#fff'); x += columns[i]; });
-      y += 24;
+      cells.forEach((lines,i) => {
+        if (!header) context.strokeRect(x,y,columns[i],rowHeight);
+        lines.forEach((line,j) => text(line,x+7,y+6+j*16,header ? 10 : 11,header,header ? '#fff' : ink));
+        x += columns[i];
+      });
+      y += rowHeight;
     }
     async function finish() {
       text(String(images.length+1),width-margin-8,bottom+12,9,false,green);
@@ -134,36 +148,63 @@
       if (!image || image.type !== 'image/jpeg') throw Error('Could not prepare the PDF page.');
       images.push(new Uint8Array(await image.arrayBuffer()));
     }
-    start();
-    tableHeader();
-    for (const row of rows) {
-      font(11);
-      const cells = row.map((value,i) => wrap(value,columns[i]-14));
-      const size = Math.max(...cells.map(cell => cell.length)) * 16 + 13;
-      if (y + size > bottom) { await finish(); start(); tableHeader(); }
-      context.strokeStyle = '#c5d5cc';
-      let x = margin;
-      cells.forEach((lines,i) => {
-        context.strokeRect(x,y,columns[i],size);
-        lines.forEach((line,j) => text(line,x+7,y+6+j*16,11));
-        x += columns[i];
-      });
-      y += size;
+    async function room(size) {
+      if (y + size <= bottom) return;
+      await finish();
+      start();
     }
-    y += 16;
+    async function paragraph(value) {
+      font(11);
+      for (const line of wrap(value,contentWidth)) {
+        await room(16);
+        text(line,margin,y,11);
+        y += 16;
+      }
+    }
+    async function renderTable(headings, entries, columns, caption) {
+      const headingRows = rowLines(headings,columns,true);
+      const headerHeight = heightOf(headingRows);
+      const firstRowHeight = heightOf(rowLines(entries[0],columns,false));
+      await room(headerHeight + firstRowHeight + (caption ? 20 : 0));
+      if (caption) {
+        text(caption,margin,y,13,true,green);
+        y += 20;
+      }
+      drawRow(headingRows,columns,true);
+      for (const row of entries) {
+        const cells = rowLines(row,columns,false);
+        if (y + heightOf(cells) > bottom) {
+          await finish();
+          start();
+          drawRow(headingRows,columns,true);
+        }
+        drawRow(cells,columns);
+      }
+      y += 16;
+    }
+    start();
+    for (const {heading, body} of sections) {
+      await room(44);
+      text(heading,margin,y,13,true,green);
+      y += 20;
+      await paragraph(body || 'Not recorded');
+      y += 8;
+    }
+    if (comparison?.rows.length) {
+      const labelWidth = 202;
+      const gradeWidth = (contentWidth-labelWidth)/(comparison.labels.length-1);
+      const columns = [labelWidth,...comparison.labels.slice(1).map(() => gradeWidth)];
+      await renderTable(comparison.labels,comparison.rows,columns,'Repertory grade comparison');
+      await paragraph('Source grades shown. ? = unverified or unavailable. — = absent.');
+      y += 12;
+    }
+    if (rows.length) await renderTable(labels,rows,prescriptionColumns,sections.length ? 'Clinician-entered prescription' : '');
     if (followUp) {
       if (y + 20 > bottom) { await finish(); start(); }
       text('Follow-up Date: ' + followUp,margin,y,11,true);
       y += 20;
     }
-    if (followUpNotes) {
-      font(11);
-      for (const line of wrap(followUpNotes,contentWidth)) {
-        if (y + 16 > bottom) { await finish(); start(); }
-        text(line,margin,y,11);
-        y += 16;
-      }
-    }
+    if (followUpNotes) await paragraph(followUpNotes);
     if (y + 40 > bottom) { await finish(); start(); }
     context.strokeStyle = ink;
     context.beginPath();

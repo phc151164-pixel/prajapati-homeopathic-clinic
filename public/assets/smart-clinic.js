@@ -204,7 +204,7 @@
     ['restlessness', /बेचैन|अशांत|\b(?:bechain\w*|restless\w*|uneasy)\b/iu],
     ['fear', /डर(?!ावन)|भय(?!ानक|ावह)|खौफ|ख़ौफ़|\b(?:dar|darr|bhay|khauf|fear\w*|afraid|scared)\b/iu],
     ['anger', /गुस्सा|गुस्स[ेा]|क्रोध|\b(?:guss[ae]|gussa|krodh|angry|anger)\b/iu],
-    ['irritability', /चि[ड़ड]चि[ड़ड]|झुंझल|झुँझल|\b(?:chidchid\w*|chidhchid\w*|jhunjhla\w*|irritab\w*|annoyed easily|easily annoyed)\b/iu],
+    ['irritability', /चि[ड़ड]\u093c?चि[ड़ड]|झुंझल|झुँझल|\b(?:chidchid\w*|chidhchid\w*|jhunjhla\w*|irritab\w*|annoyed easily|easily annoyed)\b/iu],
     ['sadness', /उदास(?!ीन)|मायूस|मन\s*(?:भारी|उख[डड़]ा)|दिल\s*(?:भारी|बुझा\s*बुझा)|\b(?:udaas(?:i)?|udas(?:i)?|mayus\w*|sad|sadness|low mood|feel(?:ing)? down|(?:dil|mann?) (?:bahut )?bhaari|(?:dil|mann?) (?:bahut )?bhari)\b/iu],
     ['weeping', /रोना|रो\s+(?:प[ड़ड]|दे|दिया)|आ[ँं]सू\s*(?:आ|निकल)|आ[ँं]ख[ोों]*\s*भर\s*(?:आ|जात)|\b(?:rona|ro pad\w*|aans(?:u|oo) (?:aa|nikal)\w*|cry|cries|crying|weeping|tearful)\b/iu],
     ['grief', /शोक|किसी\s*अपने\s*के\s*(?:गु[ज़ज]\u093c?र|चल\s*बस)|\b(?:shok|grief|griev\w*|bereave\w*|grieving a loss)\b/iu],
@@ -403,7 +403,7 @@
     [/सुबह|\b(?:subah|morning)\b/iu, 'morning'],
     [/शाम|\b(?:shaam|sham|evening)\b/iu, 'evening'],
   ];
-  const coughWhenLying = /लेट(?:ने\s*(?:पर|से|के बाद)|ते\s*ही)|\b(?:letne (?:par|se)|lette hi|(?:when|while|on|after) (?:i )?(?:lie|lying) down|(?:worse|worsens?|starts?) (?:when )?lying down)\b/iu;
+  const coughWhenLying = /लेट(?:ने\s*(?:पर|से|के बाद)|ते\s*ही)|\b(?:letne (?:par|se)|lette hi|(?:when|while|on|after) (?:i )?(?:lie|lying) down|(?:better|worse|worsens?|starts?) (?:when )?lying down)\b/iu;
   const coughRelief = /कम\s*(?:हो|होती|होता|पड़)|घट|राहत|आराम|\b(?:kam ho\w*|rahat|aara?m|better|relieved?|improv\w*|eases?)\b/iu;
   const hasHead = /स[िे]र|\b(?:head|sir|seer|sar)\b/iu;
   const findTerms = (rules, text) => rules.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
@@ -561,6 +561,81 @@
     return rubricSearchContext(text).terms;
   }
 
+  const speakerPrefix = /^\s*(patient|pt\.?|मरीज|मरीज़|रोगी|doctor|dr\.?|clinician|डॉक्टर|attendant|caregiver|parent|अभिभावक|(?:रोगी|मरी[जज़]) की माँ|माँ|मां|speaker\s+\d+)\s*[:：-]\s*/iu;
+  const stoolContext = /(?:मल\s*त्याग|शौच|पाखाना|लैट्रिन|लेट्रिन|\bstool\b|\bbowel movement\b)/iu;
+  const explicitTiming = /दिन\s*(?:में\s*)?(?:भी\s*)?(?:और|व|and)\s*रात|दिन\s+(?:में\s*)?भी.{0,24}रात|\b(?:day and night|daytime and night|din (?:aur|and) raat)\b/iu;
+  const stoolBefore = /(?:मल\s*त्याग|शौच|पाखाना|लेट्रिन|लैट्रिन)\s*(?:से|के)?\s*पहले|\b(?:before (?:passing )?(?:a )?(?:stool|bowel movements?)|stool se pehle)\b/iu;
+  const stoolRelief = /उसके\s*बाद\s*(?:शांत|आराम|राहत)|(?:मल\s*त्याग|शौच|पाखाना|लैट्रिन|लेट्रिन)\s*के?\s*बाद.{0,22}(?:शांत|आराम|राहत|कम)|\b(?:better|calm|relief|improves?)\b.{0,26}\bafter (?:passing )?(?:a )?(?:stool|bowel movement)\b/iu;
+  const carried = /(?:गोद\s*में\s*(?:लेने|उठाने)\s*पर).{0,28}(?:शांत|चुप)|\b(?:calm|quiet)\w* (?:only )?when (?:held|carried)\b/iu;
+  const clinging = /(?:माँ|मां|अभिभावक)\s*से\s*चिपक|\b(?:clings?|clinging) to (?:her |his |their )?(?:mother|father|parent)\b/iu;
+  const frightWaking = /डर\s*कर\s*(?:नींद\s*से\s*)?(?:जाग|उठ)|(?:नींद\s*से|सोते\s*में)\s*डर\s*कर\s*(?:जाग|उठ)|\bwak(?:e|es|ing|es up|ing up) (?:with a fright|in fright|frightened|startled)\b/iu;
+
+  function caseEvidence(text, translations) {
+    let speaker = '';
+    const candidates = [];
+    const seen = new Set();
+    for (const line of text.split(/\r?\n/u)) {
+      const label = line.match(speakerPrefix);
+      if (label) speaker = label[1];
+      if (/^(?:doctor|dr\.?|clinician|डॉक्टर)$/iu.test(speaker)) continue;
+      const spoken = label ? line.slice(label[0].length) : line;
+      const sentences = spoken.match(/[^.!?।॥;]+[?]?/gu) || [];
+      const excerpts = sentences.flatMap(raw => {
+        const sentence = raw.trim();
+        const sharedTiming = stoolBefore.test(sentence) && !chapterHits(sentence).length &&
+          !detectedTerms(sentence).some(([,term]) => symptomTerms.has(term));
+        return sharedTiming ? [sentence] : transcriptExcerpts(sentence);
+      });
+      for (const excerpt of excerpts) {
+        const phrase = normalizePhrase(excerpt);
+        if (uncertain.test(phrase) || emotionQuestion.test(phrase.trim()) || unresolvedNegation(phrase)) continue;
+        if (/^(?:मैंने\s+(?:पूछा|बताया|लिखा|दिया)|I (?:asked|prescribed))(?=\s|$)/iu.test(phrase)) continue;
+        const context = rubricSearchContext(phrase);
+        const details = {};
+        const matches = [];
+        if (stoolContext.test(phrase) && stoolBefore.test(phrase)) {
+          details.timing = 'Before stool';
+          if (stoolRelief.test(phrase)) details.relief = 'After stool';
+          for (const [term, pattern] of mindVocabulary) {
+            if (['weeping','irritability'].includes(term) && pattern.test(phrase)) {
+              matches.push({chapter:'Mind',terms:term + ' stool before',broaderTerms:term});
+            }
+          }
+        }
+        if (carried.test(phrase)) {
+          matches.push({chapter:'Mind',terms:'quiet carried',broaderTerms:''});
+          details.relief = 'When held or carried';
+        }
+        if (clinging.test(phrase)) matches.push({chapter:'Mind',terms:'clinging'});
+        if (frightWaking.test(phrase)) matches.push({chapter:'Sleep',terms:'waking fright'});
+        if (context.chapter === 'Cough') {
+          if (coughWhenLying.test(phrase)) {
+            if (coughRelief.test(phrase)) details.relief = 'When lying down';
+            else details.aggravation = 'When lying down';
+          }
+          if (explicitTiming.test(phrase)) {
+            matches.push({...context,terms:context.terms.replace(/\bnight\b/u,'daytime night'),broaderTerms:'cough'});
+            details.timing = 'Day and night';
+          }
+        }
+        const english = translations?.get(excerpt);
+        const translated = !context.chapter && english ? transcriptExcerpts(english).map(rubricSearchContext)
+          .filter(item => item.chapter) : [];
+        for (const item of matches.length ? matches : translated.length ? translated : [context]) {
+          if (excerpt.length > 3000) continue;
+          const key = JSON.stringify([excerpt,speaker,item.chapter,item.terms]);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const group = item.chapter === 'Mind' ? 'Mind' :
+            ['Generals','Generalities','Sleep','Perspiration','Chill','Fever'].includes(item.chapter) ? 'Generals' :
+              item.chapter ? 'Particulars' : 'Needs review';
+          candidates.push({excerpt,speaker,group,...details,...item});
+        }
+      }
+    }
+    return candidates;
+  }
+
   function translationParts(text) {
     const parts = [];
     for (const sentence of text.match(/[^.!?।॥;\n]+[.!?।॥;]*|[.!?।॥;]+/gu) || []) {
@@ -619,7 +694,7 @@
     return medicines;
   }
 
-  function historicalGradeTotals(rubrics) {
+  function historicalGradeTotals(rubrics, weighted = false) {
     const documents = new Map();
     for (const rubric of rubrics) {
       const key = rubric.edition;
@@ -634,7 +709,7 @@
         const [grade] = grades;
         if (grades.size === 1 && [1, 2, 3, 4, 5].includes(grade)) {
           row.graded++;
-          row.total += grade;
+          row.total += grade * (weighted ? rubric.weight || 1 : 1);
         }
       }
     }
@@ -646,7 +721,7 @@
 
   function rankedMedicines(rubrics) {
     const rows = new Map();
-    for (const {rows: editionRows} of historicalGradeTotals(rubrics)) {
+    for (const {rows: editionRows} of historicalGradeTotals(rubrics,true)) {
       for (const entry of editionRows) {
         const key = normalize(entry.name).trim();
         const row = rows.get(key) || {name: entry.name, matched: 0, graded: 0, total: 0};
@@ -745,7 +820,7 @@
   }
 
   if (typeof module !== 'undefined') {
-    module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
+    module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext, caseEvidence,
       medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
       translationParts, kentPathQuery, reportedHistoryDraft, mergeReportedHistory, historyWithHeadings,
       historyWithoutEmptyHeadings, scanTextMatches, scanRubricRecord, indexedBranch, rankedMedicines};
@@ -1330,30 +1405,7 @@
     panel.append(printButton, downloadButton);
     async function download(record) {
       if (!record?.reviewed_at || !record.prescription?.length) throw Error('No saved prescription to download.');
-      const logo = node('img');
-      logo.src = '/assets/phc-logo.webp';
-      await logo.decode().catch(() => {});
-      const hasQuantity = record.prescription.some(prescriptionQuantity);
-      const blob = await window.PHCPrescriptionPdf.build({
-        patientName: visit.patientName, patientCode: visit.patientCode, date: visit.visit_date,
-        followUp: record.follow_up_on, followUpNotes: record.follow_up, logo,
-        labels: ['Medicine', 'Potency', ...(hasQuantity ? ['Quantity'] : []), 'Days', 'Directions'],
-        rows: record.prescription.map(entry => [
-          [entry.name, entry.category && entry.category !== 'medicine' ? prescriptionCategories.get(entry.category) : '']
-            .filter(Boolean).join('\n'),
-          entry.potency || '—', ...(hasQuantity ? [quantityText(prescriptionQuantity(entry)) || '—'] : []),
-          entry.days, entry.directions || '—'
-        ])
-      });
-      if (!panel.isConnected) return;
-      const link = node('a');
-      const url = URL.createObjectURL(blob);
-      link.href = url;
-      link.download = ['PHC-prescription', visit.patientCode, visit.visit_date].filter(Boolean).join('-') + '.pdf';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      await downloadClinicalPdf(record,visit,panel);
     }
     async function print(documentRecord) {
       const logo = node('img');
@@ -1437,6 +1489,35 @@
     }))};
   }
 
+  async function downloadClinicalPdf(record, visit, owner, report) {
+    const logo = node('img');
+    logo.src = '/assets/phc-logo.webp';
+    await logo.decode().catch(() => {});
+    const items = record.prescription || [];
+    const hasQuantity = items.some(prescriptionQuantity);
+    const blob = await window.PHCPrescriptionPdf.build({
+      patientName:visit.patientName, patientCode:visit.patientCode, date:visit.visit_date,
+      followUp:record.follow_up_on, followUpNotes:report ? '' : record.follow_up, logo,
+      ...(report ? {title:report.title,sections:report.sections,comparison:report.comparison} : {}),
+      labels:['Medicine','Potency',...(hasQuantity ? ['Quantity'] : []),'Days','Directions'],
+      rows:items.map(entry => [
+        [entry.name, entry.category && entry.category !== 'medicine' ? prescriptionCategories.get(entry.category) : '']
+          .filter(Boolean).join('\n'),
+        entry.potency || '—', ...(hasQuantity ? [quantityText(prescriptionQuantity(entry)) || '—'] : []),
+        entry.days, entry.directions || '—'
+      ])
+    });
+    if (!owner.isConnected) return;
+    const link = node('a');
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = ['PHC-' + (report?.file || 'prescription'),visit.patientCode,visit.visit_date].filter(Boolean).join('-') + '.pdf';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),30000);
+  }
+
   function savedConsultationSummary(saved, ui, previous = false) {
     const box = node('section');
     if (previous) {
@@ -1501,7 +1582,8 @@
     return box;
   }
 
-  function consultationAnalysis({transcript, history, notesMode, audioBusy, api, sources, prior, onSelection}) {
+  function consultationAnalysis({transcript, history, notesMode, audioBusy, api, sources, prior, priorSources,
+    onSelection, reviewRecording, reviewNotes, reviewTranscript}) {
     const preview = transcript.querySelector('textarea');
     const box = node('section');
     box.className = 'phc-consultation-analysis';
@@ -1524,8 +1606,38 @@
     const matchList = node('div');
     const matchStatus = node('p');
     matchStatus.setAttribute('role', 'status');
+    function sourcePicker(label, selected, optional = false) {
+      const input = node('select');
+      const field = node('label', label);
+      if (optional) input.add(new Option('None',''));
+      for (const key of sources) input.add(new Option(sourceNames[key],key));
+      input.value = selected || '';
+      field.append(input);
+      return {field,input};
+    }
+    const defaults = priorSources?.length ? priorSources : repertorySources;
+    const primary = sourcePicker('Primary repertory', defaults[0]);
+    const secondary = sourcePicker('Secondary repertory', defaults[1], true);
+    const selectedSources = () => [...new Set([primary.input.value,secondary.input.value].filter(Boolean))];
+    const sourceFields = node('div');
+    sourceFields.className = 'phc-panel-fields';
+    sourceFields.append(primary.field,secondary.field);
     const selection = new Map(prior.map(entry => [rubricKey(entry), entry]));
-    const selected = rubricSelection(selection, {onChange: () => {
+    const selected = rubricSelection(selection, {reviewEvidence: evidence => {
+      const fromTranscript = preview.value.indexOf(evidence.excerpt);
+      if (fromTranscript >= 0) {
+        if (notesMode()) reviewTranscript();
+        preview.focus();
+        preview.setSelectionRange(fromTranscript,fromTranscript + evidence.excerpt.length);
+        return;
+      }
+      const fromNotes = history.value.indexOf(evidence.excerpt);
+      if (fromNotes >= 0) {
+        reviewNotes(fromNotes,evidence.excerpt.length);
+        return;
+      }
+      status.textContent = 'The source text was edited. The original excerpt remains in the review details.';
+    }, reviewRecording, onChange: () => {
       for (const item of matchList.querySelectorAll('[data-rubric-key]')) {
         const added = selection.has(item.dataset.rubricKey);
         item.disabled = added;
@@ -1621,34 +1733,52 @@
       }
     }
     const englishButton = action('English transcription', () => void translate());
-    const choose = action('Select symptoms', () => {
+    const transcriptTools = node('div');
+    transcriptTools.className = 'actions';
+    const roles = node('select');
+    const roleLabel = node('label','Label current transcript line');
+    roleLabel.append(roles);
+    for (const role of ['Patient','Clinician','Attendant']) roles.add(new Option(role,role));
+    transcriptTools.append(roleLabel,action('Apply speaker label', () => {
+      const start = preview.selectionStart;
+      const lineStart = start === 0 ? 0 : preview.value.lastIndexOf('\n',start - 1) + 1;
+      const nextBreak = preview.value.indexOf('\n',start);
+      const lineEnd = nextBreak < 0 ? preview.value.length : nextBreak;
+      const value = preview.value.slice(lineStart,lineEnd).replace(speakerPrefix,'');
+      if (!value.trim()) return;
+      preview.setRangeText(roles.value + ': ' + value,lineStart,lineEnd,'end');
+      preview.focus();
+      preview.dispatchEvent(new Event('input'));
+    }),action('Copy transcript', async () => {
+      try {
+        await navigator.clipboard.writeText(preview.value);
+        status.textContent = 'Transcript copied.';
+      } catch {
+        preview.focus();
+        preview.select();
+        status.textContent = 'Select Copy in your browser.';
+      }
+    }));
+    function prepareSymptoms({scan = false} = {}) {
       const text = original();
       if (!text || audioBusy()) {
         status.textContent = 'Finish transcribing or enter notes before selecting symptoms.';
         return;
       }
       status.textContent = '';
-      let speaker = '';
-      const patientText = text.split(/\r?\n/u).map(line => {
-        const turn = line.match(/^\s*(patient|pt\.?|मरीज|मरीज़|रोगी|doctor|dr\.?|clinician|डॉक्टर)\s*[:：]\s*(.*)$/iu);
-        if (turn) speaker = /^(?:doctor|dr\.?|clinician|डॉक्टर)$/iu.test(turn[1]) ? 'clinician' : 'patient';
-        return speaker === 'clinician' ? '' : turn?.[2] ?? line;
-      }).join('\n');
-      found = transcriptExcerpts(patientText).flatMap(excerpt => {
-        if (excerpt.endsWith('?') || emotionQuestion.test(excerpt) || unresolvedNegation(normalizePhrase(excerpt)) ||
-            uncertain.test(excerpt)) return [];
-        const context = rubricSearchContext(excerpt);
-        const english = translated?.text === text && translated.excerpts.get(excerpt);
-        if (context.terms || !english) return [{excerpt, ...context}];
-        const terms = transcriptExcerpts(english).map(rubricSearchContext).filter(item => item.chapter);
-        return terms.length ? terms.map(item => ({excerpt, ...item})) : [{excerpt, ...context}];
-      });
+      matchVersion++;
+      matches.hidden = true;
+      found = caseEvidence(text, translated?.text === text ? translated.excerpts : undefined);
+      if (scan) for (const candidate of found.slice(0,20)) candidate.checked = true;
       symptomOffset = 0;
       symptomList.replaceChildren();
       appendSymptoms();
       symptoms.hidden = false;
       symptomTitle.focus();
-    });
+      if (scan && found.some(candidate => candidate.checked)) void findMatches();
+    }
+    const choose = action('Select symptoms', () => prepareSymptoms());
+    const scan = action('Find rubrics from this case', () => prepareSymptoms({scan:true}));
     function appendSymptoms() {
       for (const candidate of found.slice(symptomOffset, symptomOffset + 40)) {
         const item = node('li');
@@ -1656,6 +1786,7 @@
         label.className = 'checkbox';
         const check = node('input');
         check.type = 'checkbox';
+        check.checked = Boolean(candidate.checked);
         check.addEventListener('change', () => {
           candidate.checked = check.checked;
           matchVersion++;
@@ -1668,7 +1799,34 @@
           wording.className = 'phc-symptom-terms';
           label.append(wording);
         }
-        item.append(label);
+        const metadata = [candidate.speaker,candidate.group,candidate.timing,candidate.aggravation && 'Worse · ' + candidate.aggravation,
+          candidate.relief && 'Relief · ' + candidate.relief];
+        const edit = node('details');
+        const keywords = node('input');
+        keywords.type = 'text';
+        keywords.maxLength = 160;
+        keywords.value = candidate.terms;
+        keywords.setAttribute('aria-label','Search wording for symptom');
+        const chapter = node('input');
+        chapter.value = candidate.chapter;
+        chapter.maxLength = 80;
+        chapter.setAttribute('aria-label','Chapter for symptom');
+        const keywordField = node('label','Search wording');
+        const chapterField = node('label','Chapter');
+        keywordField.append(keywords);
+        chapterField.append(chapter);
+        edit.append(node('summary','Refine search'),keywordField,chapterField);
+        function update() {
+          candidate.terms = keywords.value.trim();
+          candidate.chapter = chapter.value.trim();
+          candidate.broaderTerms = undefined;
+          if (label.lastChild.classList?.contains('phc-symptom-terms')) label.lastChild.textContent = candidate.terms;
+          matchVersion++;
+          matches.hidden = true;
+        }
+        keywords.addEventListener('input',update);
+        chapter.addEventListener('input',update);
+        item.append(label,node('small',metadata.filter(Boolean).join(' · ')),edit);
         symptomList.append(item);
       }
       symptomOffset += 40;
@@ -1676,7 +1834,7 @@
       find.disabled = !found.some(entry => entry.checked);
       if (!found.length) symptomList.append(node('li', 'No symptom excerpts found. Review the wording in Preview.'));
     }
-    const find = action('Find matching rubrics', async () => {
+    async function findMatches() {
       if (audioBusy()) return;
       const version = ++matchVersion;
       const checked = found.filter(entry => entry.checked);
@@ -1689,6 +1847,7 @@
       matchTitle.focus();
       try {
         const entries = await library();
+        const caseSources = selectedSources();
         for (let i = 0; i < checked.length; i += 20) {
           if (version !== matchVersion || !box.isConnected) return;
           const group = checked.slice(i, i + 20);
@@ -1696,7 +1855,7 @@
           const [batch, hindiMatches] = await Promise.all([
             chapterFirstMatches(entries, group.map(({terms, chapter, broaderTerms}) => ({
               query:terms, chapter, broaderTerms
-            })), sources),
+            })), caseSources),
             hindiQueries.some(Boolean) ? findHindiOcr(hindiQueries, true).catch(() => []) : []
           ]);
           if (version !== matchVersion || !box.isConnected) return;
@@ -1704,7 +1863,7 @@
             [...new Set(matches.map(match => match.english).filter(Boolean))].map(query => ({index, query, chapter:group[index].chapter})));
           const fromOcr = new Set();
           if (ocrQueries.length) {
-            const lookedUp = await chapterFirstMatches(entries, ocrQueries, sources).catch(() => []);
+            const lookedUp = await chapterFirstMatches(entries, ocrQueries, caseSources).catch(() => []);
             if (version !== matchVersion || !box.isConnected) return;
             for (const [position, {index, query}] of ocrQueries.entries()) {
               const terms = normalize(query).match(/[a-z]+/gu) || [];
@@ -1727,19 +1886,22 @@
             list.className = 'phc-rubric-list';
             const paths = new Set();
             for (const entry of batch[index].matches) {
-              if (paths.has(entry.label)) continue;
-              paths.add(entry.label);
               const key = rubricKey(entry);
+              if (paths.has(key)) continue;
+              paths.add(key);
               const add = action(selection.has(key) ? 'Added' : 'Add', async () => {
                 add.disabled = true;
-                await selected.add(entry, () => version === matchVersion);
+                const {excerpt, speaker, group, timing, relief, aggravation, terms} = candidate;
+                const evidence = {excerpt:excerpt.slice(0,600),speaker:speaker.slice(0,50),group,terms:terms.slice(0,160),
+                  ...(timing ? {timing} : {}),...(aggravation ? {aggravation} : {}),...(relief ? {relief} : {})};
+                await selected.add({...entry,evidence}, () => version === matchVersion);
                 add.disabled = selection.has(key);
               });
               add.disabled = selection.has(key);
               add.dataset.rubricKey = key;
               add.setAttribute('aria-label', 'Add ' + entry.label);
               const item = node('li');
-              item.append(node('span', entry.label), add);
+              item.append(node('span', entry.label), node('small', entry.source + ' · ' + entry.pageLabel), add);
               list.append(item);
             }
             if (!paths.size) list.append(node('li', 'No indexed rubric found. Use Find rubric in repertory to search manually.'));
@@ -1750,10 +1912,17 @@
             matchList.append(result);
           }
         }
-        matchStatus.textContent = '';
+        matchStatus.textContent = caseSources.includes('Kent') && !kentCount
+          ? 'The full private Kent index is unavailable. Kent results use the limited built-in collection.' : '';
       } catch {
         if (version === matchVersion) matchStatus.textContent = 'Could not load matching rubrics. Try again.';
       }
+    }
+    const find = action('Find matching rubrics',findMatches);
+    sourceFields.addEventListener('change', () => {
+      matchVersion++;
+      matches.hidden = true;
+      if (found.some(candidate => candidate.checked)) void findMatches();
     });
     symptoms.hidden = matches.hidden = true;
     selected.box.hidden = finder.box.hidden = !selection.size;
@@ -1761,8 +1930,8 @@
     matches.append(matchTitle, matchStatus, matchList);
     const actions = node('div');
     actions.className = 'actions';
-    actions.append(englishButton, choose);
-    box.append(title, transcript, notes, actions, status, symptoms, matches, selected.box, finder.box, english);
+    actions.append(scan, choose, englishButton);
+    box.append(title, transcript, transcriptTools, notes, sourceFields, actions, status, symptoms, matches, selected.box, finder.box, english);
     function invalidate() {
       matchVersion++;
       translationTask?.abort();
@@ -1773,9 +1942,10 @@
     function updatePreview() {
       const text = original();
       transcript.hidden = notesMode();
+      transcriptTools.hidden = notesMode() || !text;
       notes.hidden = !notesMode();
       if (notesMode()) notes.textContent = text || 'Enter notes to preview the case.';
-      englishButton.disabled = choose.disabled = !text;
+      englishButton.disabled = choose.disabled = scan.disabled = !text;
     }
     preview.addEventListener('input', invalidate);
     history.addEventListener('input', () => { if (notesMode()) invalidate(); });
@@ -1798,7 +1968,7 @@
       title.focus();
       restore();
     }
-    return {box, open, restore, invalidate, selection, close: () => {
+    return {box, open, restore, invalidate, selection, selectedSources, library, close: () => {
       matchVersion++;
       translationTask?.abort();
       if (english.open) english.close();
@@ -1885,7 +2055,52 @@
         window.addEventListener('afterprint', () => output.remove(), {once: true});
         window.print();
       });
-      record.append(node('summary', 'Case record and PDF'), action('Refresh case record', renderRecord), print, recordBody);
+      const reportButton = action('Download full case PDF', () => void exportReviewedReport(reportButton,false));
+      const gradesButton = action('Download repertory comparison PDF', () => void exportReviewedReport(gradesButton,true));
+      async function exportReviewedReport(button, gradesOnly) {
+        const reviewed = saved;
+        if (!reviewed?.reviewed_at) return;
+        button.disabled = true;
+        try {
+          const snapshot = new Map((reviewed.session_details?.rubrics || []).map(rubric => [rubricKey(rubric),rubric]));
+          if (snapshot.size) await restoreRubrics(snapshot,analysis.library);
+          const medicines = rankedMedicines(snapshot.values()).slice(0,6);
+          const comparison = comparisonGrades(snapshot.values(),medicines.map(item => item.name));
+          const gradeSections = [{heading:'Repertorisation results', body:medicines.map(item =>
+            item.name + ' · ' + item.matched + ' rubric matches · score ' + (item.graded ? item.total : '—')).join('\n') ||
+            'No indexed grades available for the saved selection.'}];
+          const rubricNotes = comparison.map(({rubric}) => [
+            rubric.label,rubric.source + ' · ' + rubric.pageLabel,rubric.weight > 1 && 'Weight ×' + rubric.weight,
+            rubric.evidence && 'Source wording: ' + rubric.evidence.excerpt
+          ].filter(Boolean).join('\n')).join('\n\n');
+          if (rubricNotes) gradeSections.push({heading:'Reviewed rubrics and source wording',body:rubricNotes});
+          const matrix = medicines.length ? {labels:['Rubric and source',...medicines.map(item => item.name)],
+            rows:comparison.map(({rubric,grades}) => [[rubric.label,rubric.source + ' · ' + rubric.pageLabel,
+              rubric.weight > 1 && 'Weight ×' + rubric.weight].filter(Boolean).join('\n'),...grades])} : undefined;
+          const sections = gradesOnly ? gradeSections : [
+            ...caseRecordSections(reviewed.history || '',reviewed.observations || '',reviewed.follow_up || '')
+              .map(({label,value}) => ({heading:label,body:value})),
+            {heading:'Original transcript',body:reviewed.session_details?.transcript},
+            ...gradeSections
+          ];
+          if (!gradesOnly && !reviewed.prescription?.length) sections.push({heading:'Clinician-entered prescription',body:'Not recorded'});
+          await downloadClinicalPdf(gradesOnly ? {...reviewed,prescription:[]} : reviewed, visit, record, {
+            title:gradesOnly ? 'Repertory comparison' : 'Reviewed consultation report',
+            file:gradesOnly ? 'repertory-comparison' : 'case-report',sections,comparison:matrix
+          });
+        } catch {
+          ui.message('Could not export the saved report. Try opening the visit again.',true,'editorMessage');
+        } finally {
+          button.disabled = false;
+        }
+      }
+      function reportAvailability() {
+        reportButton.hidden = !saved?.reviewed_at;
+        gradesButton.hidden = !saved?.reviewed_at || !saved.session_details?.rubrics?.length;
+      }
+      reportAvailability();
+      record.append(node('summary','Case record and PDF'), action('Refresh case record',renderRecord),
+        print,reportButton,gradesButton,recordBody);
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
       const transcriptionInProgress = () => recorder.isTranscribing() || upload.isTranscribing();
@@ -1895,8 +2110,25 @@
       const prior = saved?.session_details?.rubrics || [];
       const analysis = consultationAnalysis({transcript, history, notesMode: () => activeMode === 'manual',
         audioBusy: () => recorder.isCapturing() || transcriptionInProgress(),
-        api:ui.api, sources, prior, onSelection:prescription.updateChoices});
+        api:ui.api, sources, prior, priorSources:saved?.session_details?.sources,onSelection:prescription.updateChoices,
+        reviewTranscript:() => selectInput('record'),
+        reviewNotes:(start,length) => {
+          selectInput('manual');
+          history.focus();
+          history.setSelectionRange(start,start + length);
+        },
+        reviewRecording:() => {
+          const play = savedAudio.querySelector('button');
+          if (play) { play.focus(); play.click(); return; }
+          if (recorder.currentAudio()) {
+            selectInput('record');
+            const audio = recorder.querySelector('audio');
+            audio.scrollIntoView({block:'nearest'});
+            audio.play().catch(() => {});
+          } else ui.message('Save or record the audio for this visit to review it here.',false,'editorMessage');
+        }});
       const {selection} = analysis;
+      const originalSources = JSON.stringify(analysis.selectedSources());
       const inputModes = node('div');
       inputModes.className = 'phc-input-modes';
       inputModes.setAttribute('role', 'group');
@@ -2015,7 +2247,7 @@
           action: 'consultation', visitId: visit.id, version: saved?.version || 0,
           history: historyText, observations: values.observations, follow_up: saved?.follow_up || '',
           prescription: items, follow_up_on: values.follow_up_on || null,
-          session: {transcript: preview.value, rubrics: savedRubrics(selection.values())},
+          session: {transcript:preview.value,sources:analysis.selectedSources(),rubrics:savedRubrics(selection.values())},
           recordingId: file ? pendingAudio.id : null,
           storageConsent: true,
           consent: true,
@@ -2027,6 +2259,7 @@
           initialPrescription = JSON.stringify(items);
           if (file) committedAudio = file;
           prescription.setSavedPrescription(record);
+          reportAvailability();
         }
         if (printing) {
           if (!record?.reviewed_at || !record.prescription?.length) {
@@ -2045,6 +2278,7 @@
           observations.value !== (saved?.observations || '') ||
           preview.value !== (saved?.session_details?.transcript || '') ||
           JSON.stringify(savedRubrics(selection.values())) !== JSON.stringify(saved?.session_details?.rubrics || []) ||
+          JSON.stringify(analysis.selectedSources()) !== (saved?.session_details?.sources ? JSON.stringify(saved.session_details.sources) : originalSources) ||
           JSON.stringify(prescription.values()) !== initialPrescription ||
           followUpDate.value !== (saved?.follow_up_on || '');
         if (!hasUnsavedAudio() && !edited) return true;
@@ -2638,9 +2872,50 @@
   }
 
   const rubricKey = ({label, source, pageLabel}) => JSON.stringify([label, source, pageLabel]);
-  const savedRubrics = rubrics => Array.from(rubrics, ({label, source, pageLabel}) => ({label, source, pageLabel}));
+  const rubricReviewFields = ({evidence, weight, pinned}) => ({
+    ...(evidence ? {evidence} : {}), ...(weight > 1 ? {weight} : {}), ...(pinned ? {pinned:true} : {})
+  });
+  const savedRubrics = rubrics => Array.from(rubrics, rubric => {
+    const {label, source, pageLabel} = rubric;
+    return {label, source, pageLabel, ...rubricReviewFields(rubric)};
+  });
 
-  function medicineResult(rubrics) {
+  function comparisonGrades(rubrics, names) {
+    return Array.from(rubrics, rubric => {
+      const medicines = sourceMedicineGrades(rubric);
+      const grades = names.map(name => {
+        const entry = medicines.get(normalize(name).trim());
+        if (!entry) return rubric.medicines ? '—' : '?';
+        const [value] = entry.grades;
+        return entry.grades.size === 1 && [1,2,3,4,5].includes(value) ? String(value) : '?';
+      });
+      return {rubric, grades};
+    });
+  }
+
+  function comparisonTable(rubrics, names) {
+    const wrapper = node('div');
+    wrapper.className = 'phc-medicine-result';
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('aria-label','Scrollable repertory comparison');
+    const table = node('table');
+    table.setAttribute('aria-label','Repertory grade comparison');
+    const header = table.createTHead().insertRow();
+    for (const label of ['Rubric and source', ...names]) header.append(node('th',label));
+    const body = table.createTBody();
+    for (const {rubric, grades} of comparisonGrades(rubrics,names)) {
+      const row = body.insertRow();
+      const heading = node('th');
+      heading.scope = 'row';
+      heading.append(node('span',rubric.label),node('small',rubric.source + ' · ' + rubric.pageLabel +
+        (rubric.weight > 1 ? ' · Weight ×' + rubric.weight : '')));
+      row.append(heading,...grades.map(grade => node('td',grade)));
+    }
+    wrapper.append(table);
+    return wrapper;
+  }
+
+  function medicineResult(rubrics, compareState) {
     const rows = rankedMedicines(rubrics.values());
     if (!rows.length) return node('p', 'No medicine entries for the selected rubrics.');
     const wrapper = node('div');
@@ -2655,11 +2930,37 @@
       row.append(node('th', name), node('td', String(matched)), node('td', graded ? String(total) : '—'));
       row.firstChild.scope = 'row';
     }
-    wrapper.append(table, node('p', 'Grade totals use verified grades. Review the results before using them in a consultation.'));
+    wrapper.append(table, node('p', 'Totals use verified grades and your chosen rubric weights. Review the results before using them in a consultation.'));
+    const comparison = node('details');
+    comparison.open = compareState.open;
+    comparison.addEventListener('toggle', () => { compareState.open = comparison.open; });
+    comparison.append(node('summary','Compare rubric grades'));
+    const products = node('label','Medicines to compare');
+    const picker = node('select');
+    picker.multiple = true;
+    picker.size = Math.min(5,rows.length);
+    picker.addEventListener('change',updateComparison);
+    const savedNames = compareState.names?.filter(name => rows.some(row => row.name === name));
+    for (const [index,{name}] of rows.entries()) {
+      const checked = savedNames?.length ? savedNames.includes(name) : index < 6;
+      picker.add(new Option(name,name,checked,checked));
+    }
+    products.append(picker);
+    const frame = node('div');
+    function updateComparison() {
+      const names = [...picker.selectedOptions].map(option => option.value);
+      compareState.names = names;
+      frame.replaceChildren(names.length ? comparisonTable(rubrics.values(),names.slice(0,12)) :
+        node('p','Select medicines to compare.'));
+      if (names.length > 12) frame.prepend(node('p','Showing the first 12 selected medicines.'));
+    }
+    updateComparison();
+    comparison.append(products,frame,node('p','Grades in the grid come from the source edition. ? = unverified or unavailable. — = absent.'));
+    wrapper.append(comparison);
     return wrapper;
   }
 
-  function rubricSelection(selection, {onChange} = {}) {
+  function rubricSelection(selection, {onChange,reviewEvidence,reviewRecording} = {}) {
     const box = node('section');
     box.className = 'phc-rubric-selection';
     const output = node('div');
@@ -2669,6 +2970,7 @@
     const status = node('p');
     status.setAttribute('role', 'status');
     const pending = new Set();
+    const compareState = {open:false};
     const show = action('Show result', () => {
       output.hidden = false;
       render();
@@ -2680,21 +2982,50 @@
       show.disabled = !selection.size;
       show.hidden = !output.hidden;
       if (!selection.size) list.append(node('li', 'No rubrics selected.'));
-      for (const [key, rubric] of selection) {
+      for (const [key, rubric] of [...selection].sort((a,b) => Number(Boolean(b[1].pinned)) - Number(Boolean(a[1].pinned)))) {
         const item = node('li');
+        item.className = 'phc-review-rubric';
         const remove = action('Remove', () => {
           selection.delete(key);
           render();
           onChange?.();
         });
         remove.setAttribute('aria-label', 'Remove ' + rubric.label);
-        item.append(node('span', rubric.label), remove);
+        const controls = node('div');
+        controls.className = 'actions';
+        const pin = action(rubric.pinned ? 'Unpin' : 'Pin', () => {
+          rubric.pinned = !rubric.pinned;
+          render();
+          onChange?.();
+        });
+        pin.setAttribute('aria-label',(rubric.pinned ? 'Unpin ' : 'Pin ') + rubric.label);
+        const weight = node('select');
+        weight.setAttribute('aria-label','Weight for ' + rubric.label);
+        for (const value of [1,2,3]) weight.add(new Option('Weight ×' + value,String(value)));
+        weight.value = String(rubric.weight || 1);
+        weight.addEventListener('change', () => {
+          rubric.weight = Number(weight.value);
+          render();
+          onChange?.();
+        });
+        controls.append(pin,weight,remove);
+        item.append(node('span', rubric.label), node('small',rubric.source + ' · ' + rubric.pageLabel),controls);
+        if (rubric.evidence) {
+          const trace = node('details');
+          const {excerpt,speaker,group,terms,timing,relief,aggravation} = rubric.evidence;
+          trace.append(node('summary','Why this rubric was suggested'),node('blockquote',excerpt));
+          trace.append(node('p',[speaker,group,terms,timing,aggravation && 'Worse · ' + aggravation,
+            relief && 'Relief · ' + relief].filter(Boolean).join(' · ')));
+          if (reviewEvidence) trace.append(action('Open source wording',() => reviewEvidence(rubric.evidence)));
+          if (reviewRecording) trace.append(action('Play visit audio',reviewRecording));
+          item.append(trace);
+        }
         list.append(item);
       }
       if (!output.hidden) {
         const title = node('h3', 'Result');
         title.tabIndex = -1;
-        output.replaceChildren(title, medicineResult(selection));
+        output.replaceChildren(title, medicineResult(selection,compareState));
       }
     }
     async function add(entry, current = () => true) {
@@ -2708,7 +3039,7 @@
       try {
         const rubric = await loadRubric(entry);
         if (!current() || !box.isConnected || selection.size >= 100) return false;
-        selection.set(key, rubric);
+        selection.set(key, {...rubric,...rubricReviewFields(entry)});
         status.textContent = 'Rubric added.';
         render();
         onChange?.();
@@ -2886,7 +3217,7 @@
       }
       if (rubric) {
         const loaded = await loadRubric(rubric);
-        if (selection.get(key) === saved) selection.set(key, loaded);
+        if (selection.get(key) === saved) selection.set(key, {...loaded,...rubricReviewFields(saved)});
       }
     }));
   }

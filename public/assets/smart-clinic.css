@@ -206,8 +206,16 @@ body:has(#editor.phc-consultation-editor[open]) { overflow: hidden; }
 .phc-symptom-list label { margin: 0; padding: .3rem 0; align-items: start; }
 .phc-symptom-terms { display: block; color: var(--muted); }
 .phc-rubric-list li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; overflow-wrap: anywhere; }
+.phc-rubric-list li.phc-review-rubric { display: grid; justify-content: stretch; gap: .35rem; }
+.phc-review-rubric .actions { flex-wrap: wrap; }
+.phc-review-rubric select { width: auto; max-width: 100%; }
+.phc-review-rubric blockquote { margin: .5rem 0; padding-inline-start: .7rem; border-inline-start: 2px solid var(--line); }
+.phc-panel-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem),1fr)); gap: .5rem; }
 .phc-rubric-list button { flex-shrink: 0; }
+.phc-rubric-list small, .phc-symptom-list small, .phc-medicine-result th small { display: block; color: var(--muted); }
 .phc-medicine-result table { table-layout: fixed; }
+.phc-medicine-result [aria-label="Repertory grade comparison"] { table-layout: auto; width: max-content; min-width: 100%; }
+.phc-medicine-result [aria-label="Repertory grade comparison"] th:first-child { min-width: 14rem; max-width: 21rem; }
 .phc-medicine-result :is(th, td) { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .phc-english-preview { width: min(92vw, 42rem); max-height: 85dvh; }
 .phc-english-preview::backdrop { background: #14372b85; }
