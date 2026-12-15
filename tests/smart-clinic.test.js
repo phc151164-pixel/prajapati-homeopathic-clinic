@@ -521,20 +521,6 @@ test('historical totals sort by distinct rubric coverage and verified grades wit
   ]);
 });
 
-test('prescription picker keeps only the highest verified grade ties in each edition', () => {
-  const {highestGradeMedicines} = require('../public/assets/smart-clinic.js');
-  const entry = (id, edition, grades) => ({
-    id, edition, medicines: grades.map(([name, grade]) => ({name,grade}))
-  });
-  const rubric = entry('one','First edition',[['Alpha',3],['Beta',3],['Lower',1],['Unknown',null]]);
-  assert.deepEqual(highestGradeMedicines([
-    rubric, rubric, entry('two','First edition',[['Lower',1],['Unknown',null]]),
-    entry('one','Second edition',[['beta',1],['Charlie',1],['Conflicting',3],['Conflicting',1]]),
-    entry('one','Unverified edition',[['Unchecked',null]])
-  ]).map(name => name.toLowerCase()), ['alpha','beta','charlie']);
-  assert.deepEqual(highestGradeMedicines([entry('one','Unverified edition',[['Unchecked',null]])]), []);
-});
-
 test('medicine results combine selected repertory rubrics and exclude unverified grades from totals', () => {
   const {rankedMedicines} = require('../public/assets/smart-clinic.js');
   const first = {id:'1',edition:'One',medicines:[{name:'Alpha',grade:2},{name:'Beta',grade:4},
@@ -591,6 +577,17 @@ test('one Hindi OCR import indexes all pages and looks up source wording for a s
   assert.deepEqual(findHindiRepertory(index, 'मुझे बहुत है',true),{matches:[],total:0});
   assert.throws(() => indexHindiRepertory(text.replace('७३८','740')),/skipped, repeated or out-of-order/u);
   assert.throws(() => indexHindiRepertory('【 PDF पृष्ठ 737 】\n\f'),/no OCR text/u);
+});
+
+test('OCR lookup exposes English heading terms only for a fully matched symptom heading', () => {
+  const {indexHindiRepertory,findHindiRepertory} = require('../public/assets/hindi-repertory-worker.js');
+  const index = indexHindiRepertory('【 PDF पृष्ठ 753 】\nनिद्राचार--( Somnambulism )--परीक्षण\n' +
+    'धुंधली दृष्टि ( Blurred vision )--परीक्षण\nचेतनाहीनता--परीक्षण ( Unconsciousness )\n');
+  assert.equal(findHindiRepertory(index,'मुझे निद्राचार होता है',true).matches[0].english,'Somnambulism');
+  assert.equal(findHindiRepertory(index,'धुंधली दृष्टि',true).matches[0].english,'Blurred vision');
+  assert.equal(findHindiRepertory(index,'धुंधली दृष्टि दर्द',true).matches[0].english,undefined);
+  assert.equal(findHindiRepertory(index,'चेतनाहीनता',true).matches[0].english,undefined);
+  assert.equal(findHindiRepertory(index,'निद्राचार').matches[0].english,undefined);
 });
 
 test('repertory source text keeps query words together and preserves scan references', () => {

@@ -29,6 +29,8 @@ const catalog = require(path.join(root,'docs/reference-library-catalog.json'));
 const boericke = require(path.join(root,'docs/boericke-repertory-index.json'));
 const keynotes = require(path.join(root,'docs/allen-keynotes-index.json'));
 const repertory = require(path.join(root,'docs/kent-repertory-index.json'));
+repertory.rubrics.push({id:'synthetic-ocr-sleep',chapter:'Sleep',path:['Somnambulism'],page:42,
+  historicalMedicines:[{name:'Synthetic OCR-linked medicine',grade:2}]});
 const patientId = '11111111-1111-4111-8111-111111111111';
 const visitId = '22222222-2222-4222-8222-222222222222';
 const newPatientId = '33333333-3333-4333-8333-333333333333';
@@ -108,6 +110,9 @@ const srv = http.createServer(async (req,res) => {
       return json({data: accountBlob.subarray(start, start + partSize).toString('base64')});
     }
     if (section === 'library') return json({catalog,repertory,boericke,sourceRubrics,keynotes,progress:progress?[progress]:[]});
+    if (section === 'medicines' && url.searchParams.get('names') === '1') {
+      return json({names:['Synthetic catalog medicine','Synthetic second catalogue medicine','synthetic catalog medicine']});
+    }
     if (section === 'saaras-status') return json({configured:saarasConfigured});
     if (section === 'transcription') {
       saarasRequests++;
@@ -409,7 +414,7 @@ const srv = http.createServer(async (req,res) => {
     const ocrFile = process.env.PHC_TEST_HINDI_OCR_FILE || {
       name:'synthetic-hindi-repertory.txt', mimeType:'text/plain',
       buffer:Buffer.from(Array.from({length:440}, (_,i) => '【 PDF पृष्ठ ' + (i + 737) + ' 】\n' +
-        (i === 0 ? 'चेतनाहीनता -- परीक्षण संदर्भ' : 'परीक्षण पृष्ठ ' + (i + 737))).join('\n\f\n'))
+        (i === 0 ? 'चेतनाहीनता -- परीक्षण संदर्भ\nनिद्राचार--( Somnambulism )--परीक्षण' : 'परीक्षण पृष्ठ ' + (i + 737))).join('\n\f\n'))
     };
     await hindiOcr.getByLabel('Choose complete Hindi OCR TXT',{exact:true}).setInputFiles(ocrFile);
     const allPages = hindiOcr.getByText('440 pages indexed on this device · PDF pages 737–1176',{exact:true});
@@ -475,6 +480,7 @@ const srv = http.createServer(async (req,res) => {
     assert.match(await historyField.inputValue(), /My sleep is interrupted/);
     assert.match(await historyField.inputValue(), /My appetite is low/);
     assert.doesNotMatch(await historyField.inputValue(), /My sleep is poor/);
+    await page.evaluate(() => window.phcTestAddTranscript('मुझे निद्राचार होता है।'));
     await inputs.getByRole('button',{name:'Record audio',exact:true}).click();
     await page.waitForTimeout(1300);
     await page.getByRole('button',{name:'Stop recording',exact:true}).click();
@@ -482,13 +488,15 @@ const srv = http.createServer(async (req,res) => {
     const transcript = page.getByLabel('Editable transcript preview');
     assert.match(await transcript.inputValue(), /sar dard hai aur khansi bhi hai/);
     await selectSymptoms.click();
-    for (const label of [/sar dard hai/, /khansi bhi hai/, /ghutne mein dard hai/]) {
+    for (const label of [/sar dard hai/, /khansi bhi hai/, /ghutne mein dard hai/, /निद्राचार/]) {
       await checklist.getByRole('checkbox',{name:label}).check();
     }
     await findMatches.click();
     await page.getByRole('heading',{name:/ghutne mein dard hai/}).waitFor();
     const generated = page.getByRole('heading',{name:'Matching rubrics',exact:true}).locator('..');
     await generated.getByRole('button',{name:/^Add Head →/}).first().waitFor();
+    await generated.getByText(/Hindi OCR terminology matched an indexed rubric/).waitFor();
+    await generated.getByRole('button',{name:'Add Sleep → Somnambulism',exact:true}).click();
     await page.getByText('Find rubric in repertory',{exact:true}).click();
     await rubricSource.selectOption('Kent');
     await chapter.selectOption('Head');
@@ -496,12 +504,15 @@ const srv = http.createServer(async (req,res) => {
     const direct = page.getByRole('button',{name:'Add ' + pressingRubric,exact:true}).last();
     await direct.click();
     await showResult.click();
+    await result.getByRole('row',{name:/Synthetic OCR-linked medicine 1 2/}).waitFor();
+    await page.getByRole('button',{name:'Remove Sleep → Somnambulism',exact:true}).click();
     const medicinePicker = page.getByLabel('Select medicine',{exact:true});
-    assert.deepEqual(await medicinePicker.locator('option').allTextContents(), ['Select medicine','Bryonia alba','Other medicine']);
+    assert.deepEqual((await medicinePicker.locator('option').allTextContents()).slice(0,3),
+      ['Select medicine','Bryonia alba','Arnica montana']);
     assert.equal(await medicinePicker.inputValue(), '');
-    await medicinePicker.selectOption({label:'Bryonia alba'});
+    await medicinePicker.selectOption({label:'Arnica montana'});
     await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
-    assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Bryonia alba');
+    assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Arnica montana');
     assert.equal(await page.getByLabel('Potency',{exact:true}).inputValue(),'');
     await page.getByRole('button',{name:'Remove medicine',exact:true}).click();
     await result.getByRole('cell',{name:'3',exact:true}).waitFor();
@@ -593,14 +604,18 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.getByLabel('Patient consents to storing this audio in the private visit record').count(),0);
     assert.equal(await medicinePicker.locator('option').last().textContent(),'Other medicine');
     await medicinePicker.selectOption({label:'Other medicine'});
+    const otherList = page.getByLabel('Other medicine list',{exact:true});
+    await page.getByLabel('Search other medicines',{exact:true}).fill('catalog medicine');
+    await otherList.selectOption({label:'Synthetic catalog medicine'});
+    assert.deepEqual(await otherList.locator('option').allTextContents(), ['Select another medicine','Synthetic catalog medicine']);
     await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
-    await page.getByLabel('Medicine name',{exact:true}).fill('Synthetic catalog medicine');
+    assert.equal(await page.getByLabel('Medicine name',{exact:true}).inputValue(),'Synthetic catalog medicine');
     await page.getByLabel('Potency',{exact:true}).fill('Test potency');
     await page.getByLabel('Duration (days)',{exact:true}).fill('3');
     await page.getByLabel('Directions (optional)').fill('Synthetic directions');
     await page.getByLabel('Quantity',{exact:true}).selectOption({label:'1 dram'});
     await page.getByRole('group',{name:'Medicine',exact:true}).getByRole('checkbox',{name:'Morning',exact:true}).check();
-    await page.getByRole('button',{name:'Add selected medicine',exact:true}).click();
+    await page.getByRole('button',{name:'Enter medicine name manually',exact:true}).click();
     await page.getByLabel('Medicine name',{exact:true}).last().fill('Manual test');
     await page.getByRole('button',{name:'Remove medicine',exact:true}).last().click();
     const productCategory = page.getByLabel('Product category',{exact:true});

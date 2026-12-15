@@ -329,7 +329,8 @@
     ['Generalities', 'weakness', /सर्वांगिक\s*दौर्बल्य|शारीरिक\s*दौर्बल्य|\b(?:sarvangik|sharirik) daurbalya\b/iu]
   ];
   const hindiSpeechHints = ['कर्णनाद', 'नकसीर', 'मिचली', 'उबकाई', 'खट्टी डकार', 'अम्लोद्गार', 'अफारा',
-    'क्षुधाहीनता', 'मलावरोध', 'कब्जियत', 'मूत्रावरोध', 'स्वरभंग', 'श्वास कष्ट', 'मूर्छा', 'घमौरियाँ'];
+    'क्षुधाहीनता', 'मलावरोध', 'कब्जियत', 'मूत्रावरोध', 'स्वरभंग', 'श्वास कष्ट', 'मूर्छा', 'घमौरियाँ',
+    'निद्राचार', 'चेतनाहीनता', 'दौर्बल्य', 'स्वर लोप'];
   function matchesRubricTerm(text, term, chapter) {
     if (chapter === 'Stomach' && term === 'thirst') return /\bthirst\b/u.test(text);
     return text.includes(term);
@@ -638,18 +639,6 @@
     }));
   }
 
-  function highestGradeMedicines(rubrics) {
-    const leaders = new Map();
-    for (const {rows} of historicalGradeTotals(rubrics)) {
-      const highest = Math.max(0, ...rows.map(row => row.total));
-      if (!highest) continue;
-      for (const {name, total} of rows) {
-        if (total === highest) leaders.set(normalize(name).trim(), name);
-      }
-    }
-    return [...leaders.values()].sort((a, b) => a.localeCompare(b, 'en'));
-  }
-
   function rankedMedicines(rubrics) {
     const rows = new Map();
     for (const {rows: editionRows} of historicalGradeTotals(rubrics)) {
@@ -752,7 +741,7 @@
 
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext,
-      medicineSections, historicalGradeTotals, highestGradeMedicines, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
+      medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
       translationParts, kentPathQuery, reportedHistoryDraft, mergeReportedHistory, historyWithHeadings,
       historyWithoutEmptyHeadings, scanTextMatches, scanRubricRecord, indexedBranch, rankedMedicines};
     return;
@@ -1062,6 +1051,57 @@
     const choices = node('select');
     choices.setAttribute('aria-label', 'Select medicine');
     const otherMedicine = '__other__';
+    const medicineCatalogue = node('div');
+    const catalogueFilter = node('input');
+    catalogueFilter.type = 'search';
+    catalogueFilter.maxLength = 150;
+    catalogueFilter.setAttribute('aria-label', 'Search other medicines');
+    const catalogueLabel = node('label', 'Search other medicines');
+    catalogueLabel.append(catalogueFilter);
+    const cataloguePicker = node('select');
+    cataloguePicker.setAttribute('aria-label', 'Other medicine list');
+    const catalogueStatus = node('p');
+    catalogueStatus.setAttribute('role', 'status');
+    const manualMedicine = action('Enter medicine name manually', () => addRow({category:'medicine'})?.focus());
+    medicineCatalogue.append(catalogueLabel, cataloguePicker, catalogueStatus, manualMedicine);
+    let catalogueNames, catalogueRequest;
+    function renderCatalogue() {
+      const previous = cataloguePicker.value;
+      const query = normalize(catalogueFilter.value.trim());
+      const matches = (catalogueNames || []).filter(name => normalize(name).includes(query));
+      const shown = matches.slice(0, 60);
+      cataloguePicker.replaceChildren(new Option('Select another medicine', ''),
+        ...shown.map(name => new Option(name, name)));
+      cataloguePicker.value = shown.includes(previous) ? previous : '';
+      cataloguePicker.disabled = !shown.length;
+      if (catalogueNames) catalogueStatus.textContent = !matches.length ? 'No matching medicines.'
+        : shown.length < matches.length ? 'Showing ' + shown.length + ' of ' + matches.length + '. Type a name to narrow the list.' : '';
+      syncButtons();
+    }
+    async function loadCatalogue() {
+      if (catalogueNames || catalogueRequest) return;
+      catalogueStatus.textContent = 'Loading medicine catalogue…';
+      catalogueRequest = ui.api(endpoint + '?section=medicines&names=1');
+      try {
+        const {names} = await catalogueRequest;
+        if (!Array.isArray(names)) throw Error('Invalid catalogue');
+        const unique = new Map();
+        for (const raw of names) {
+          const name = typeof raw === 'string' ? raw.trim() : '';
+          if (name && !unique.has(normalize(name))) unique.set(normalize(name), name);
+        }
+        catalogueNames = [...unique.values()].sort((a,b) => a.localeCompare(b));
+        renderCatalogue();
+      } catch {
+        catalogueStatus.textContent = 'Could not load the list. Choose Enter medicine name manually to continue.';
+      } finally { catalogueRequest = undefined; }
+    }
+    const browseMedicines = action('Find other medicines', () => {
+      choices.value = otherMedicine;
+      syncButtons();
+      void loadCatalogue();
+      catalogueFilter.focus();
+    });
     const biochemic = node('select');
     biochemic.setAttribute('aria-label', 'Select biochemical salt or Bio-Combination');
     const salts = node('optgroup');
@@ -1113,9 +1153,10 @@
     status.setAttribute('role', 'status');
     const pickers = new Map([['medicine', choices], ['biochemical-salts', biochemic], ['mother-tincture', tinctures]]);
     const activePicker = () => pickers.get(categoryPicker.value);
+    const pickingCatalogue = () => activePicker() === choices && choices.value === otherMedicine;
     const pick = action('Add selected medicine', () => {
       const category = categoryPicker.value;
-      const name = activePicker()?.value;
+      const name = pickingCatalogue() ? cataloguePicker.value : activePicker()?.value;
       addRow({name: name === otherMedicine ? '' : name, category})?.focus();
     });
     const potencies = node('datalist');
@@ -1129,10 +1170,13 @@
     function syncButtons() {
       const active = activePicker();
       choices.hidden = status.hidden = active !== choices;
+      browseMedicines.hidden = active !== choices;
+      medicineCatalogue.hidden = !pickingCatalogue();
       biochemic.hidden = active !== biochemic;
       tinctures.hidden = tinctureSearch.hidden = tinctureStatus.hidden = active !== tinctures;
       pick.textContent = active === choices ? 'Add selected medicine' : 'Add product';
-      pick.disabled = Boolean(active && !active.value) || controls.size >= 12;
+      manualMedicine.disabled = controls.size >= 12;
+      pick.disabled = Boolean(active && !(pickingCatalogue() ? cataloguePicker.value : active.value)) || controls.size >= 12;
     }
     function addRow(entry = {}) {
       if (controls.size >= 12) return;
@@ -1176,20 +1220,32 @@
     }
     function updateChoices(rubrics = []) {
       const previous = choices.value;
-      const names = highestGradeMedicines(rubrics);
+      const names = rankedMedicines(rubrics).filter(row => row.graded).map(row => row.name);
       choices.replaceChildren(new Option('Select medicine', ''),
         ...names.map(name => new Option(name, name)), new Option('Other medicine', otherMedicine));
       choices.value = names.includes(previous) || previous === otherMedicine ? previous : '';
       status.textContent = names.length
-        ? 'Highest verified grade totals by repertory edition. For historical reference.'
-        : 'Confirm rubrics with verified grades to see chart entries, or choose Other medicine.';
+        ? 'Ranked by rubric matches, then verified grade total.'
+        : 'Add rubrics with verified grades to see ranked entries. The medicine catalogue is also available.';
       syncButtons();
     }
     categoryPicker.addEventListener('change', () => {
       syncButtons();
       if (activePicker() === tinctures) void loadTinctures();
+      if (pickingCatalogue()) void loadCatalogue();
     });
-    choices.addEventListener('change', syncButtons);
+    choices.addEventListener('change', () => {
+      syncButtons();
+      if (pickingCatalogue()) void loadCatalogue();
+    });
+    cataloguePicker.addEventListener('change', syncButtons);
+    catalogueFilter.addEventListener('input', renderCatalogue);
+    catalogueFilter.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        cataloguePicker.focus();
+      }
+    });
     biochemic.addEventListener('change', syncButtons);
     tinctures.addEventListener('change', syncButtons);
     tinctureFilter.addEventListener('input', renderTinctures);
@@ -1200,9 +1256,10 @@
       }
     });
     renderTinctures();
+    renderCatalogue();
     for (const entry of saved?.prescription || []) addRow(entry);
     updateChoices();
-    panel.append(node('summary', 'New prescription'), categoryField, choices, biochemic,
+    panel.append(node('summary', 'New prescription'), categoryField, choices, browseMedicines, medicineCatalogue, biochemic,
       tinctureSearch, tinctures, tinctureStatus,
       pick, status, potencies, biochemicPotencies, rows, date);
 
@@ -1553,6 +1610,23 @@
             hindiQueries.some(Boolean) ? findHindiOcr(hindiQueries, true).catch(() => []) : []
           ]);
           if (version !== matchVersion || !box.isConnected) return;
+          const ocrQueries = hindiMatches.flatMap(({matches}, index) => batch[index].matches.length ? [] :
+            [...new Set(matches.map(match => match.english).filter(Boolean))].map(query => ({index, query})));
+          const fromOcr = new Set();
+          if (ocrQueries.length) {
+            const lookedUp = await historicalMatches(entries, ocrQueries, 5, sources).catch(() => []);
+            if (version !== matchVersion || !box.isConnected) return;
+            for (const [position, {index, query}] of ocrQueries.entries()) {
+              const terms = normalize(query).match(/[a-z]+/gu) || [];
+              for (const entry of lookedUp[position]?.matches || []) {
+                const termsInLabel = new Set(normalize(entry.label).match(/[a-z]+/gu));
+                if (terms.every(term => termsInLabel.has(term))) {
+                  batch[index].matches.push(entry);
+                  fromOcr.add(index);
+                }
+              }
+            }
+          }
           for (const [index, candidate] of group.entries()) {
             const result = node('section');
             result.append(node('h4', candidate.excerpt));
@@ -1577,6 +1651,7 @@
             }
             if (!paths.size) list.append(node('li', 'No indexed rubric found. Use Find rubric in repertory to search manually.'));
             if (batch[index].broader) result.append(node('p', 'Review these broader matches against the symptom.'));
+            if (fromOcr.has(index)) result.append(node('p', 'Hindi OCR terminology matched an indexed rubric. Review the wording before adding it.'));
             result.append(list);
             if (hindiMatches[index]?.matches.length) result.append(hindiOcrReferences(hindiMatches[index]));
             matchList.append(result);
@@ -1611,20 +1686,26 @@
     }
     preview.addEventListener('input', invalidate);
     history.addEventListener('input', () => { if (notesMode()) invalidate(); });
-    function open() {
-      box.hidden = false;
-      updatePreview();
-      title.focus();
-      if (prior.length) void restoreRubrics(selection, library).then(() => {
+    let restoring;
+    function restore() {
+      if (!prior.length || restoring) return;
+      restoring = restoreRubrics(selection, library).then(() => {
         if (box.isConnected) {
           selected.render();
           onSelection(selection.values());
         }
       }).catch(() => {
+        restoring = undefined;
         if (box.isConnected) status.textContent = 'Saved rubrics are available. Some grades could not be loaded.';
       });
     }
-    return {box, open, invalidate, selection, close: () => {
+    function open() {
+      box.hidden = false;
+      updatePreview();
+      title.focus();
+      restore();
+    }
+    return {box, open, restore, invalidate, selection, close: () => {
       matchVersion++;
       translationTask?.abort();
       if (english.open) english.close();
@@ -1860,6 +1941,7 @@
         if (!hasUnsavedAudio() && !edited) return true;
         return window.confirm('Close this visit and discard the unsaved consultation changes?');
       }});
+      analysis.restore();
       if (mode === 'manual') history.focus();
       document.getElementById('editor').addEventListener('close', () => {
         analysis.close();
@@ -2725,7 +2807,7 @@
   async function openHindiOcr() {
     if (!kentAccount || !window.Worker || !window.indexedDB) return null;
     if (!hindiOpening) {
-      const worker = new Worker('/assets/hindi-repertory-worker.js?v=1');
+      const worker = new Worker('/assets/hindi-repertory-worker.js?v=2');
       hindiWorker = worker;
       worker.onmessage = ({data}) => {
         const task = hindiPending.get(data.id);

@@ -29,10 +29,14 @@ function indexHindiRepertory(text) {
     pages.set(page, body);
     const lines = body.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
     for (const [line, content] of lines.entries()) {
-      const heading = content.match(/^(.{2,140}?)(?:-{2,}|[—–]|\s+-\s+|-[\t ]+)/u)?.[1].trim() || '';
+      const separator = content.match(/^(.{2,140}?)(?:-{2,}|[—–]|\s+-\s+|-[\t ]+)/u);
+      const heading = separator?.[1].trim() || '';
+      const afterHeading = separator ? content.slice(separator[0].length) : '';
+      const english = heading.match(/\(\s*([A-Za-z][A-Za-z -]{3,55})\s*\)/u)?.[1].trim() ||
+        afterHeading.match(/^\s*\(\s*([A-Za-z][A-Za-z -]{3,55})\s*\)\s*(?:-{2,}|[—–])/u)?.[1].trim();
       const id = rows.length;
       const terms = new Set(words([content, lines[line + 1] || ''].join(' ')).map(searchWord));
-      rows.push({page, heading, headingWords: new Set(words(heading).map(searchWord)), content, following: lines[line + 1] || ''});
+      rows.push({page, heading, english, headingWords: new Set(words(heading).map(searchWord)), content, following: lines[line + 1] || ''});
       for (const word of terms) {
         if (!postings.has(word)) postings.set(word, []);
         postings.get(word).push(id);
@@ -62,6 +66,7 @@ function findHindiRepertory(index, query, symptom = false) {
     const contiguous = (' ' + contentWords.join(' ') + ' ').includes(' ' + phrase + ' ');
     if (symptom && headingCount < required && !contiguous) continue;
     results.push({page: row.page, heading: row.heading, text: [row.content, row.following].filter(Boolean).join(' ').slice(0, 360),
+      ...(symptom && headingCount === unique.length && row.english ? {english:row.english} : {}),
       score: Number(contiguous) * 8 + count * 3 + headingCount * 2});
   }
   results.sort((a, b) => b.score - a.score || a.page - b.page);
@@ -72,7 +77,7 @@ function findHindiRepertory(index, query, symptom = false) {
     seen.add(key);
     return true;
   });
-  return {matches: distinct.slice(0, symptom ? 3 : 25).map(({page, heading, text}) => ({page, heading, text})),
+  return {matches: distinct.slice(0, symptom ? 3 : 25).map(({score, ...match}) => match),
     total: distinct.length};
 }
 
