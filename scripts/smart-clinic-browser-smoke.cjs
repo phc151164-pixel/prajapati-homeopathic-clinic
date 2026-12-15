@@ -368,7 +368,7 @@ const srv = http.createServer(async (req,res) => {
         }
         postMessage({samples, language}) {
           if (samples.length !== 16000 || language !== 'hindi') throw Error('Expected decoded Hindi upload');
-          queueMicrotask(() => this.onmessage({data:{text:'सिर में दर्द और खाँसी और कर्णनाद है'}}));
+          window.phcFinishSyntheticUpload = () => this.onmessage({data:{text:'सिर में दर्द और खाँसी और कर्णनाद है'}});
         }
         terminate() {}
       };
@@ -389,6 +389,11 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.locator('.phc-consultation-consent label input').count(),1);
     await combinedConsent.check();
     await transcribeUpload.click();
+    await page.waitForFunction(() => typeof window.phcFinishSyntheticUpload === 'function');
+    await page.getByRole('button',{name:'Save reviewed consultation',exact:true}).click();
+    await page.getByText('Wait for transcription to finish before saving this visit.',{exact:true}).waitFor();
+    assert.equal(document,undefined);
+    await page.evaluate(() => window.phcFinishSyntheticUpload());
     await page.getByText('Transcript ready. Review it before saving.',{exact:true}).waitFor();
     await previewButton.click();
     await page.evaluate(() => {

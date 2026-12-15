@@ -1888,12 +1888,13 @@
       record.append(node('summary', 'Case record and PDF'), action('Refresh case record', renderRecord), print, recordBody);
       const recorder = consultationRecorder(preview, ui, consent);
       const upload = consultationUpload(preview, ui, consent);
+      const transcriptionInProgress = () => recorder.isTranscribing() || upload.isTranscribing();
       const notesInput = node('section');
       notesInput.append(historyField, historyStatus);
       let activeMode = mode || (preview.value ? 'record' : 'manual');
       const prior = saved?.session_details?.rubrics || [];
       const analysis = consultationAnalysis({transcript, history, notesMode: () => activeMode === 'manual',
-        audioBusy: () => Boolean(recorder.isCapturing?.() || recorder.isTranscribing?.() || upload.isTranscribing()),
+        audioBusy: () => recorder.isCapturing() || transcriptionInProgress(),
         api:ui.api, sources, prior, onSelection:prescription.updateChoices});
       const {selection} = analysis;
       const inputModes = node('div');
@@ -1978,6 +1979,7 @@
           throw Error('Confirm the patient’s consent at the top before saving this consultation.');
         }
         if (recorder.isCapturing?.()) throw Error('Stop the recording before saving this visit.');
+        if (transcriptionInProgress()) throw Error('Wait for transcription to finish before saving this visit.');
         const historyText = historyWithoutEmptyHeadings(values.history);
         if (historyText.length > 3000) throw Error('Keep patient history within 3,000 characters before saving.');
         const file = unsavedAudio();
