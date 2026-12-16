@@ -19,6 +19,20 @@ const audioBucket = 'phc-consultation-audio';
 const storageRoute = '/storage/v1';
 const audioTypes = new Set(['audio/webm','audio/mp4','audio/ogg','audio/wav','audio/mpeg','audio/aac','audio/x-m4a','audio/x-wav']);
 
+function publicStorageKey() {
+  const key = process.env.PHC_SUPABASE_AUTH_KEY?.trim();
+  if (key && key !== process.env.PHC_SUPABASE_SERVER_KEY?.trim()) {
+    if (/^sb_publishable_[\w-]+$/u.test(key)) return key;
+    if (/^[\w-]+\.[\w-]+\.[\w-]+$/u.test(key)) {
+      try {
+        const claims = JSON.parse(Buffer.from(key.split('.')[1],'base64url'));
+        if (claims.role === 'anon') return key;
+      } catch {}
+    }
+  }
+  throw Error('The publishable storage API key is unavailable.');
+}
+
 async function signAudio(route, file, upload) {
   const origin = process.env.SUPABASE_URL;
   const key = process.env.PHC_SUPABASE_SERVER_KEY;
@@ -194,8 +208,8 @@ exports.handler = async event => {
         const signed = new URL(url);
         const token = signed.searchParams.get('token');
         if (!token) throw Error('Storage did not return an upload token.');
-        const endpoint = 'https://cefhdbqlzuxvnmktyxyk.storage.supabase.co/storage/v1/upload/resumable';
-        return json(200,{id,resumable:{endpoint,token,bucket:audioBucket,objectName}});
+        const endpoint = 'https://cefhdbqlzuxvnmktyxyk.storage.supabase.co/storage/v1/upload/resumable/sign';
+        return json(200,{id,resumable:{endpoint,token,publishableKey:publicStorageKey(),bucket:audioBucket,objectName}});
       }
       return json(200, {id, url});
     }

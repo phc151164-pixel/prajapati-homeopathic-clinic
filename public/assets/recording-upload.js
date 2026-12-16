@@ -4,9 +4,9 @@
   const chunkSize = 6 * 1024 * 1024;
 
   async function upload(file, state, progress) {
-    const {endpoint,token,bucket,objectName} = state.resumable;
+    const {endpoint,token,publishableKey,bucket,objectName} = state.resumable;
     const base = new URL(endpoint);
-    const headers = {'Tus-Resumable':'1.0.0','x-signature':token};
+    const headers = {'Tus-Resumable':'1.0.0','x-signature':token,apikey:publishableKey};
     const request = (url, options) => fetch(url, {
       ...options, credentials:'omit', redirect:'error', signal:AbortSignal.timeout(180000),
       headers:{...headers,...options.headers}

@@ -12,8 +12,9 @@ const {encrypt,decrypt} = require('../scripts/phc-backup.cjs');
 
 test('a failed recording upload resumes at the committed storage offset', async t => {
   const file = new Blob([Buffer.alloc(chunkSize + 17)],{type:'audio/webm'});
-  const endpoint = 'https://storage.example.test/storage/v1/upload/resumable';
-  const state = {resumable:{endpoint,token:'synthetic-token',bucket:'phc-consultation-audio',objectName:'visit/recording'}};
+  const endpoint = 'https://storage.example.test/storage/v1/upload/resumable/sign';
+  const state = {resumable:{endpoint,token:'synthetic-token',publishableKey:'synthetic-publishable',
+    bucket:'phc-consultation-audio',objectName:'visit/recording'}};
   const methods = [];
   const progress = [];
   let offset = 0;
@@ -21,6 +22,7 @@ test('a failed recording upload resumes at the committed storage offset', async 
   t.mock.method(globalThis,'fetch',async (url,request) => {
     methods.push(request.method);
     assert.equal(request.headers['x-signature'],'synthetic-token');
+    assert.equal(request.headers.apikey,'synthetic-publishable');
     if (request.method === 'POST') {
       assert.equal(String(url),endpoint);
       assert.equal(request.headers['Upload-Length'],String(file.size));

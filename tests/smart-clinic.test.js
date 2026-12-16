@@ -65,7 +65,7 @@ test('patient history starts with spaced headings and saves only populated secti
 
 test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes to the session', async t => {
   const settings = {PHC_SMART_CLINIC_ENABLED: 'true', PHC_ENVIRONMENT: 'staging', PHC_DASHBOARD_ENABLED: 'true', CONTEXT: 'dev',
-    PHC_SUPABASE_AUTH_KEY: 'synthetic', PHC_SARVAM_API_KEY: 'synthetic-saaras', SUPABASE_URL: 'https://cefhdbqlzuxvnmktyxyk.supabase.co'};
+    PHC_SUPABASE_AUTH_KEY: 'sb_publishable_synthetic', PHC_SARVAM_API_KEY: 'synthetic-saaras', SUPABASE_URL: 'https://cefhdbqlzuxvnmktyxyk.supabase.co'};
   const old = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
   Object.assign(process.env, settings);
   const requests = [];
@@ -251,7 +251,13 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     const large = JSON.parse((await handler(event('POST',recordRoute,{...upload,size:7 * 1024 * 1024}))).body);
     assert.equal(large.resumable.objectName,visit + '/' + large.id);
     assert.equal(large.resumable.token,'synthetic');
-    assert.match(large.resumable.endpoint,/\.storage\.supabase\.co\/storage\/v1\/upload\/resumable$/u);
+    assert.equal(large.resumable.publishableKey,settings.PHC_SUPABASE_AUTH_KEY);
+    assert.match(large.resumable.endpoint,/\.storage\.supabase\.co\/storage\/v1\/upload\/resumable\/sign$/u);
+    process.env.PHC_SUPABASE_AUTH_KEY = 'sb_secret_synthetic';
+    const misconfigured = await handler(event('POST',recordRoute,{...upload,size:7 * 1024 * 1024}));
+    assert.equal(misconfigured.statusCode,503);
+    assert.doesNotMatch(misconfigured.body,/sb_secret_synthetic/u);
+    process.env.PHC_SUPABASE_AUTH_KEY = settings.PHC_SUPABASE_AUTH_KEY;
     assert.equal((await handler(event('GET',{...recordRoute,id:doctor}))).statusCode,404);
     assert.equal((await handler(event('GET',{...recordRoute,id:recordingId}))).statusCode,200);
     const session = {transcript:'Synthetic transcript',rubrics:[{label:'Synthetic rubric',source:'Kent',pageLabel:'Page 1'}]};
