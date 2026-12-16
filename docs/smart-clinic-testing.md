@@ -27,6 +27,12 @@ Open **Result** and choose **Compare rubric grades**. Check that changing a weig
 
 To run the browser smoke test against the full index, set `PHC_TEST_KENT_FILE` to the private file path. The default test uses a synthetic private index with a nested rubric. It verifies automatic index loading, cache reuse, the transcript-to-rubric flow and the mobile-width layout using fake microphone input and synthetic transcription responses.
 
+## Audio and clinic access
+
+- For a synthetic recording above 6 MiB, interrupt the connection during upload. Keep the visit open, reconnect, and save again. The transfer resumes at the confirmed server offset. The limit is 50 MiB per recording.
+- Under **Case record and PDF**, open a saved recording's **Speaker transcription**. After confirming consent to send the clip to Saaras, choose the spoken language and transcript output, then generate the transcript. Assign the speaker labels, play a timestamp, append the reviewed text to the visit and save. An in-progress job can be checked again in the same tab. Use synthetic clips to score each language separately with `node scripts/score-saaras-transcript.cjs synthetic-transcripts.json`. Each JSON row holds `language`, `reference` and `actual` strings.
+- Apply `supabase/migrations/20261216071835_phc_clinic_opd_access.sql` to PHC Safety Test. A clinic-wide account creates units under **Clinics & OPDs**, grants access to an existing test Auth user, and assigns a visit from the patient profile. A viewer can read assigned visits. An OPD clinician can also save those visits. Verify access to another unit's visits and patient history is denied, then revoke the test membership and verify access is removed.
+
 ## Acceptance checks
 
 | Area | Check |
@@ -49,8 +55,14 @@ Run `python3 scripts/review-hindi-ocr.py edition.pdf review.json new-output-dire
 
 ## Backup and recovery
 
-Before production consideration, confirm Supabase backup retention and restore support for the clinic's plan. Agree on a maximum acceptable data loss window and restoration time with the clinic owner. Keep database backups encrypted, access-controlled, and out of Git and shared drives. Back up the patient, visit, consultation, audit and reference progress records together to preserve their foreign keys.
+Run backups on a restricted runner with Node 22.13 or later, GNU tar, and compatible PostgreSQL client tools. Give the runner a private encrypted working volume and set `TMPDIR` to that volume. Store the database URL in `PHC_BACKUP_DATABASE_URL`, the corresponding project origin and private Storage key in `PHC_BACKUP_SUPABASE_URL` and `PHC_BACKUP_SUPABASE_KEY`, and a Base64-encoded 32-byte key in `PHC_BACKUP_ENCRYPTION_KEY`. Keep the encryption key separately from the archives.
 
-The automated suite rehearses a database snapshot restore in an isolated local PostgreSQL-compatible instance with synthetic records. Verify provider retention and perform a separate Supabase restore rehearsal before production.
+```sh
+node scripts/phc-backup.cjs backup /private/phc/clinic-YYYY-MM-DD.phc-backup
+node scripts/phc-backup.cjs verify /private/phc/clinic-YYYY-MM-DD.phc-backup
+node scripts/phc-backup.cjs restore-local /private/phc/clinic-YYYY-MM-DD.phc-backup
+```
 
-Test restore in a separate controlled environment with synthetic data. Reapply compatible migrations and verify doctor access, visit links, consent and review metadata, bookmarks, and sample record counts. Document the backup timestamp, restore duration and verification results. Keep outbound payments and messaging disconnected while rehearsing. Review access controls before reopening any restored environment.
+The backup includes a PostgreSQL snapshot and the private recordings referenced by that snapshot. Run the first two commands on the approved runner using a unique filename per run and monitor exit status. Confirm retention and recovery targets before enabling the schedule.
+
+For a restore drill, set `PHC_RECOVERY_DATABASE_URL` to an empty loopback PostgreSQL database with the same extensions and required roles available, and `PHC_RECOVERY_AUDIO_DIR` to a new private directory. Use a disposable database containing synthetic records for acceptance testing. The recovered audio is written by visit ID and recording ID. A hosted recovery also needs the project's Auth, Storage and access controls restored before reopening it. Keep outbound payments and messaging disconnected while rehearsing.

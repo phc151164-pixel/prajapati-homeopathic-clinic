@@ -70,6 +70,8 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
   Object.assign(process.env, settings);
   const requests = [];
   let active = true;
+  let opdOnly = false;
+  let opdRole = 'viewer';
   let stale = false;
   let progress;
   let providerStatus = 200;
@@ -87,7 +89,13 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
         {error:{code:'insufficient_quota_error',message:'Internal provider detail'}}, {status:providerStatus});
     }
     if (url.pathname === '/auth/v1/user') return Response.json({id: doctor});
-    if (url.pathname.endsWith('/phc_admin_accounts')) return Response.json(active ? [{user_id: doctor}] : []);
+    if (url.pathname.endsWith('/phc_admin_accounts')) return Response.json(active ? [{user_id: doctor,opd_only:opdOnly}] : []);
+    if (url.pathname.endsWith('/phc_opd_visit_role')) {
+      const {p_actor,p_visit} = JSON.parse(options.body);
+      assert.equal(p_actor,doctor);
+      return Response.json(p_visit === visit ? opdRole : null);
+    }
+    if (url.pathname.endsWith('/phc_opd_previous_consultation')) return Response.json({visit_id:visit});
     if (url.pathname.endsWith('/phc_kent_account_indexes')) {
       assert.equal(url.searchParams.get('doctor_id'), 'eq.' + doctor);
       return Response.json([{digest, part_count: 1, byte_count: 3}]);
@@ -240,6 +248,10 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
     assert.equal(issued.statusCode,200);
     const signed = JSON.parse(issued.body);
     assert.equal(new URL(signed.url).pathname,'/storage/v1/object/upload/sign/phc-consultation-audio/'+visit+'/'+signed.id);
+    const large = JSON.parse((await handler(event('POST',recordRoute,{...upload,size:7 * 1024 * 1024}))).body);
+    assert.equal(large.resumable.objectName,visit + '/' + large.id);
+    assert.equal(large.resumable.token,'synthetic');
+    assert.match(large.resumable.endpoint,/\.storage\.supabase\.co\/storage\/v1\/upload\/resumable$/u);
     assert.equal((await handler(event('GET',{...recordRoute,id:doctor}))).statusCode,404);
     assert.equal((await handler(event('GET',{...recordRoute,id:recordingId}))).statusCode,200);
     const session = {transcript:'Synthetic transcript',rubrics:[{label:'Synthetic rubric',source:'Kent',pageLabel:'Page 1'}]};
@@ -263,6 +275,22 @@ test('Smart Clinic restricts deployment, authorizes the doctor, and binds writes
       bookmarked: true, note: 'Historical study'}))).statusCode, 200);
     assert.equal((await handler(event('POST', {}, {action: 'progress', bookId: 'unknown-rubric',
       bookmarked: true, note: ''}))).statusCode, 400);
+
+    opdOnly = true;
+    const dashboard = require('../netlify/handlers/doctor-dashboard.cjs').handler;
+    assert.equal((await dashboard(event('GET',{section:'patients'}))).statusCode,403);
+    assert.equal((await handler(event('GET',{section:'consultation',visitId:doctor}))).statusCode,403);
+    assert.equal((await handler(event('GET',{section:'consultation',visitId:visit}))).statusCode,200);
+    assert.deepEqual(JSON.parse((await handler(event('GET',{section:'previous-consultation',visitId:visit}))).body),
+      {previous:{visit_id:visit}});
+    assert.equal((await handler(event('POST',{},rx))).statusCode,403);
+    assert.equal((await handler(event('POST',recordRoute,upload))).statusCode,403);
+    assert.equal((await handler(event('POST',transcription,audio))).statusCode,403);
+    assert.equal((await handler(event('POST',{},search))).statusCode,403);
+    assert.equal((await handler(event('POST',{section:'speaker-transcription'},
+      {action:'prepare',visitId:visit,recordingId,consent:true,language:'mr-IN',mode:'transcribe'}))).statusCode,403);
+    opdRole = 'clinician';
+    assert.equal((await handler(event('POST',{},rx))).statusCode,200);
   } finally {
     for (const [key, value] of Object.entries(old)) {
       if (value === undefined) delete process.env[key];

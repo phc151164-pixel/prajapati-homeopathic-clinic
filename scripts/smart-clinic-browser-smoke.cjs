@@ -40,10 +40,12 @@ const visitId = '22222222-2222-4222-8222-222222222222';
 const newPatientId = '33333333-3333-4333-8333-333333333333';
 const newVisitId = '44444444-4444-4444-8444-444444444444';
 const followUpVisitId = '66666666-6666-4666-8666-666666666666';
+const unitId = '88888888-8888-4888-8888-888888888888';
 let newPatient, newVisit, followUpVisit, followUpDocument;
 const csp = fs.readFileSync(path.join(root, 'netlify.toml'), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)[1];
 let progress, document, signedIn = true, saarasRequests = 0;
 let saarasConfigured = false;
+let speakerRequests = 0;
 const recordingId = '55555555-5555-4555-8555-555555555555';
 const followUpRecordingId = '77777777-7777-4777-8777-777777777777';
 let uploadedRecording;
@@ -73,7 +75,8 @@ const srv = http.createServer(async (req,res) => {
     const json = (data,status=200) => {res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(data));};
     if (url.pathname.endsWith('/doctor-auth')) {
       if (body.action === 'logout') {signedIn=false;return json({ok:true});}
-      return signedIn ? json({user:{email:'synthetic@example.test'},smartClinic:true}) : json({error:'Sign in'},401);
+      return signedIn ? json({user:{email:'synthetic@example.test',opdOnly:req.headers['x-synthetic-opd']==='viewer'},smartClinic:true})
+        : json({error:'Sign in'},401);
     }
     if (!signedIn) return json({error:'Sign in'},401);
     if (url.pathname.endsWith('/doctor-dashboard')) {
@@ -150,7 +153,30 @@ const srv = http.createServer(async (req,res) => {
       document:(url.searchParams.get('visitId')===followUpVisitId ? followUpDocument :
         url.searchParams.get('visitId')===visitId ? document : null) || null
     });
+    if (section === 'clinic-units') {
+      if (!url.searchParams.has('unitId')) return json({units:[{id:unitId,clinic_name:'Synthetic clinic',opd_name:'General'}]});
+      assert.equal(url.searchParams.get('unitId'),unitId);
+      return json({role:'viewer',visits:[{id:visitId,visit_date:'2026-11-25',visit_time:'11:00',
+        kind:'followup',mode:'walkin',patientName:'Synthetic patient',patientCode:'PHC-000001'}]});
+    }
     if (section === 'previous-consultation') return json({previous: document && {...document, visit_date:'2026-11-25'}});
+    if (section === 'speaker-transcription') {
+      speakerRequests++;
+      assert.equal(body.consent,true);
+      assert.equal(body.visitId,visitId);
+      assert.equal(body.recordingId,recordingId);
+      if (body.action === 'prepare') {
+        assert.equal(body.language,'mr-IN');
+        assert.equal(body.mode,'transcribe');
+        return json({ticket:'synthetic-ticket'});
+      }
+      assert.equal(body.action,'start');
+      assert.equal(body.ticket,'synthetic-ticket');
+      return json({state:'ready',segments:[
+        {speaker:1,text:'मला खोकला आहे',start:0,end:0.02},
+        {speaker:2,text:'कधीपासून?',start:0.02,end:0.04}
+      ]});
+    }
     if (body.action === 'search_history') {
       assert.equal(body.patientId,patientId);
       assert.equal(body.term,'ghutne mein dard');
@@ -394,7 +420,11 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.locator('.phc-consultation-consent label input').count(),1);
     await combinedConsent.check();
     await transcribeUpload.click();
-    await page.waitForFunction(() => typeof window.phcFinishSyntheticUpload === 'function');
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await page.evaluate(() => typeof window.phcFinishSyntheticUpload === 'function')) break;
+      await new Promise(resolve => setTimeout(resolve,100));
+    }
+    assert.equal(await page.evaluate(() => typeof window.phcFinishSyntheticUpload),'function');
     await page.getByRole('button',{name:'Save reviewed consultation',exact:true}).click();
     await page.getByText('Wait for transcription to finish before saving this visit.',{exact:true}).waitFor();
     assert.equal(document,undefined);
@@ -789,6 +819,21 @@ const srv = http.createServer(async (req,res) => {
     const audioResponse = page.waitForResponse(response => response.url().endsWith('/synthetic-recording') && response.ok());
     await page.getByRole('button',{name:'Play saved recording 1',exact:true}).click();
     await audioResponse;
+    const speakerBox = page.getByText('Speaker transcription',{exact:true}).locator('..');
+    await speakerBox.locator('summary').click();
+    await speakerBox.getByRole('button',{name:'Generate speaker transcript'}).click();
+    assert.equal(speakerRequests,0);
+    await speakerBox.getByRole('checkbox').check();
+    await speakerBox.getByLabel('Spoken language').selectOption('mr-IN');
+    await speakerBox.getByRole('button',{name:'Generate speaker transcript'}).click();
+    await speakerBox.getByText('Speaker 1 · मला खोकला आहे',{exact:true}).waitFor();
+    await speakerBox.getByLabel('Speaker 1',{exact:true}).selectOption('Patient');
+    await speakerBox.getByLabel('Speaker 2',{exact:true}).selectOption('Clinician');
+    await speakerBox.getByRole('button',{name:'Append speaker transcript to visit'}).click();
+    await speakerBox.getByText('Transcript added. Review the visit before saving.',{exact:true}).waitFor();
+    assert.equal(speakerRequests,2);
+    assert.match(await transcript.inputValue(),/Patient: मला खोकला आहे\nClinician: कधीपासून\?/u);
+    await transcript.fill(document.session_details.transcript);
     await page.getByText('Previous consultation for comparison',{exact:true}).click();
     await page.getByText('Previous transcript',{exact:true}).click();
     const prior = page.getByText('Previous consultation for comparison',{exact:true}).locator('..');
@@ -913,7 +958,10 @@ const srv = http.createServer(async (req,res) => {
     await page.evaluate(() => { window.phcNextTranscript = 'Follow-up only. मुझे अब खाँसी है।'; });
     await combinedConsent.check();
     await page.getByRole('button',{name:'Start recording',exact:true}).click();
-    await page.waitForFunction(() => document.querySelector('textarea[maxlength="75000"]').value.includes('Follow-up only'));
+    for (let attempt = 0; attempt < 100 && !(await transcript.inputValue()).includes('Follow-up only'); attempt++) {
+      await new Promise(resolve => setTimeout(resolve,100));
+    }
+    assert.match(await transcript.inputValue(),/Follow-up only/u);
     await page.waitForTimeout(1300);
     await page.getByRole('button',{name:'Stop recording',exact:true}).click();
     await page.locator('audio[src^="blob:"]').waitFor();
@@ -963,6 +1011,18 @@ const srv = http.createServer(async (req,res) => {
     } finally {
       await fresh.close();
     }
+    const scope = await browser.newPage({viewport:{width:1280,height:900},extraHTTPHeaders:{'x-synthetic-opd':'viewer'}});
+    try {
+      await scope.goto('http://127.0.0.1:' + srv.address().port + '/admin');
+      await scope.getByRole('heading',{name:'Assigned visits',exact:true}).waitFor();
+      assert.equal(await scope.locator('#nav').getByRole('button',{name:'Patients',exact:true}).count(),0);
+      assert.equal(await scope.getByRole('button',{name:'Grant OPD access',exact:true}).count(),0);
+      await scope.getByRole('button',{name:'Open assigned visit',exact:true}).click();
+      await scope.getByRole('heading',{name:'Follow-up case',exact:true}).waitFor();
+      assert.equal(await scope.getByRole('button',{name:'Save reviewed consultation',exact:true}).count(),0);
+    } finally {
+      await scope.close();
+    }
     const logout=page.locator('#logout');
     if (!(await logout.isVisible())) await page.locator('#dashboardMenu > summary').click();
     await logout.click();
@@ -970,6 +1030,6 @@ const srv = http.createServer(async (req,res) => {
     assert.equal(await page.locator('#smartLibraryNav').isVisible(),false);
     assert.equal((await page.request.get(new URL('/.netlify/functions/smart-clinic?section=library', page.url()).href)).status(), 401);
     assert.deepEqual(errors,[]);
-    process.stdout.write('Chromium desktop + 390px smoke passed: input modes, translation, chapter-first rubrics, private index, fresh follow-up recording and transcript, reviewed save, PDF download, print and logout.\n');
+    process.stdout.write('Chromium desktop + 390px smoke passed: input modes, speaker review, chapter-first rubrics, private index, fresh follow-up, reviewed save, PDF download, print, OPD viewer and logout.\n');
   } finally {await browser.close();srv.close();}
 })().catch(error=>{console.error(error);srv.close();process.exitCode=1;});

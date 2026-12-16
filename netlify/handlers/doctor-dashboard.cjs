@@ -5,6 +5,7 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 exports.handler=async event=>{
  if(process.env.PHC_DASHBOARD_ENABLED!=='true')return json(503,{error:'Doctor dashboard is not enabled on this deployment.'});
  const user=await identify(event);if(!user)return json(401,{error:'Please sign in with an authorized clinic account.'});
+ if(user.opdOnly)return json(403,{error:'This account uses the assigned Clinics and OPDs workspace.'});
  if(!['GET','POST'].includes(event.httpMethod))return json(405,{error:'Method not allowed'});
  if(event.httpMethod==='POST'&&!sameOrigin(event))return json(403,{error:'Request origin not allowed'});
  if(Buffer.byteLength(event.body||'')>40000)return json(413,{error:'Request too large'});

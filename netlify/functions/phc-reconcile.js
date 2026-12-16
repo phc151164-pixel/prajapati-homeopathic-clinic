@@ -4,7 +4,8 @@ const {authorized} = require('./_admin_auth');
 const {identify,sameOrigin}=require('../lib/doctor-auth.cjs');
 exports.handler=async(event)=>{
  const dashboardMode=process.env.PHC_DASHBOARD_ENABLED==='true';
- const permitted=dashboardMode?Boolean(await identify(event))&&(event.httpMethod==='GET'||sameOrigin(event)):authorized(event);
+ const user=dashboardMode ? await identify(event) : null;
+ const permitted=dashboardMode ? user&&!user.opdOnly&&(event.httpMethod==='GET'||sameOrigin(event)) : authorized(event);
  if(!permitted)return json(401,{error:'Administrator access denied'});
  if(!['GET','POST'].includes(event.httpMethod))return json(405,{error:'Method not allowed'});
  if(!paymentConfigured())return json(503,{error:'Payment verification is not configured'});

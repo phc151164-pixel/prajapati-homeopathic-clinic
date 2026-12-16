@@ -4,6 +4,8 @@ const {json, supa} = require('../functions/_common');
 const {identify, sameOrigin} = require('../lib/doctor-auth.cjs');
 const {context} = require('../lib/deploy-context.cjs');
 const {randomUUID} = require('node:crypto');
+const saarasBatch = require('../lib/saaras-batch.cjs');
+const {visitRole,readUnits,writeUnits} = require('../lib/opd-access.cjs');
 const boericke = require('../../docs/boericke-repertory-index.json');
 const repertory = require('../../docs/kent-repertory-index.json');
 const sourceRubrics = require('../../docs/source-verified-rubrics.json');
@@ -111,6 +113,7 @@ exports.handler = async event => {
       return json(200, {data: Buffer.from(part.content.slice(2), 'hex').toString('base64')});
     }
     if (event.httpMethod === 'GET') {
+      if (q.section === 'clinic-units') return await readUnits(user,q);
       if (q.section === 'saaras-status') {
         return json(200, {configured: Boolean(process.env.PHC_SARVAM_API_KEY?.trim())});
       }
@@ -122,15 +125,20 @@ exports.handler = async event => {
         return json(200, {medicines: rows[0]?.medicines || []});
       }
       if (q.section === 'previous-consultation' && uuid.test(q.visitId || '')) {
-        const previous = await supa('rpc/phc_previous_consultation', 'POST', {p_visit: q.visitId});
+        if (!await visitRole(user,q.visitId)) return json(403,{error:'You do not have access to this visit.'});
+        const previous = user.opdOnly
+          ? await supa('rpc/phc_opd_previous_consultation','POST',{p_actor:user.id,p_visit:q.visitId})
+          : await supa('rpc/phc_previous_consultation','POST',{p_visit:q.visitId});
         return json(200, {previous: previous || null});
       }
       if (q.section === 'recording' && uuid.test(q.visitId || '') && uuid.test(q.id || '')) {
+        if (!await visitRole(user,q.visitId)) return json(403,{error:'You do not have access to this visit.'});
         const [record] = await supa('phc_consultation_documents?visit_id=eq.' + q.visitId + '&select=recordings');
         if (!record?.recordings.includes(q.id)) return json(404, {error:'Saved recording not found.'});
         return json(200, {url: await signAudio('/object/sign/', audioBucket + '/' + q.visitId + '/' + q.id, false)});
       }
       if (q.section === 'consultation' && uuid.test(q.visitId || '')) {
+        if (!await visitRole(user,q.visitId)) return json(403,{error:'You do not have access to this visit.'});
         const rows = await supa('phc_consultation_documents?visit_id=eq.' + q.visitId);
         return json(200, {document: rows[0] || null});
       }
@@ -146,22 +154,57 @@ exports.handler = async event => {
     let body;
     try { body = JSON.parse(event.body); } catch { return json(400, {error: 'Invalid request.'}); }
     if (!body || typeof body !== 'object') return json(400, {error: 'Invalid request.'});
+    if (q.section === 'clinic-units') return await writeUnits(user,body);
+    if (q.section === 'speaker-transcription') {
+      if (body.consent !== true || !uuid.test(body.visitId || '') || !uuid.test(body.recordingId || '') ||
+          !['prepare','start','status'].includes(body.action)) {
+        return json(400,{error:'Confirm cloud transcription consent for this saved recording.'});
+      }
+      if (await visitRole(user,body.visitId) !== 'clinician') return json(403,{error:'Clinician access is required for this visit.'});
+      const [record] = await supa('phc_consultation_documents?visit_id=eq.' + body.visitId + '&select=recordings');
+      if (!record?.recordings.includes(body.recordingId)) return json(404,{error:'Saved recording not found.'});
+      if (!saarasBatch.key()) return json(503,{error:'Saaras cloud transcription needs a configured API key.'});
+      if (body.action !== 'prepare') {
+        const ticket = saarasBatch.readTicket(body.ticket,user.id);
+        if (!ticket || ticket.visit !== body.visitId || ticket.recording !== body.recordingId) {
+          return json(400,{error:'The transcription session expired. Start a new session.'});
+        }
+        return json(200,await saarasBatch.check(ticket,body.action === 'start'));
+      }
+      if (!saarasBatch.languageCodes.has(body.language) || !['transcribe','translate','codemix'].includes(body.mode)) {
+        return json(400,{error:'Choose a supported Saaras language and output mode.'});
+      }
+      const audio = await signAudio('/object/sign/',audioBucket + '/' + body.visitId + '/' + body.recordingId,false);
+      const ticket = await saarasBatch.prepare(audio,body.language,body.mode,
+        {actor:user.id,visit:body.visitId,recording:body.recordingId});
+      return json(200,{ticket});
+    }
     if (q.section === 'recording') {
       if (!uuid.test(body.visitId || '') || body.storageConsent !== true || !audioTypes.has(body.mime) ||
           !Number.isInteger(body.size) || body.size < 1 || body.size > 50 * 1024 * 1024) {
         return json(400, {error:'Confirm audio storage consent and choose a supported recording up to 50 MB.'});
       }
+      if (await visitRole(user,body.visitId) !== 'clinician') return json(403,{error:'Clinician access is required for this visit.'});
       const [visit] = await supa('phc_visits?id=eq.' + body.visitId + '&select=id');
       if (!visit) return json(404, {error:'Visit not found.'});
       const id = randomUUID();
-      const url = await signAudio('/object/upload/sign/', audioBucket + '/' + visit.id + '/' + id, true);
+      const objectName = visit.id + '/' + id;
+      const url = await signAudio('/object/upload/sign/', audioBucket + '/' + objectName, true);
+      if (body.size > 6 * 1024 * 1024) {
+        const signed = new URL(url);
+        const token = signed.searchParams.get('token');
+        if (!token) throw Error('Storage did not return an upload token.');
+        const endpoint = 'https://cefhdbqlzuxvnmktyxyk.storage.supabase.co/storage/v1/upload/resumable';
+        return json(200,{id,resumable:{endpoint,token,bucket:audioBucket,objectName}});
+      }
       return json(200, {id, url});
     }
     if (q.section === 'transcription') {
+      if (user.opdOnly) return json(403,{error:'Use speaker transcription from an assigned, saved recording.'});
       const formats = {'audio/wav': 'wav', 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg'};
       const {language = 'hi-IN', mode = 'codemix'} = body;
       if (body.consent !== true || !Object.hasOwn(formats, body.mime) ||
-          !['hi-IN', 'en-IN', 'unknown'].includes(language) ||
+          !saarasBatch.languageCodes.has(language) ||
           !['codemix', 'transcribe', 'translate'].includes(mode) ||
           typeof body.audio !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.audio)) {
         return json(400, {error: 'Confirm cloud transcription consent and supply a test recording with valid Saaras settings.'});
@@ -219,6 +262,7 @@ exports.handler = async event => {
       return json(200, {count: medicines.length});
     }
     if (body.action === 'search_history') {
+      if (user.opdOnly) return json(403,{error:'Open an assigned visit to see its previous OPD consultation.'});
       const term = typeof body.term === 'string' ? body.term.trim() : '';
       if (!uuid.test(body.patientId || '') || !/^[\p{L}\p{M}\p{N} .’'-]{2,80}$/u.test(term)) {
         return json(400,{error:'Enter a search phrase of 2–80 letters or numbers.'});
@@ -237,6 +281,7 @@ exports.handler = async event => {
       && Number.isInteger(body.version) && body.version >= 0 && body.version < 2147483647
       && body.consent === true && typeof body.reviewed === 'boolean'
       && consultationFields.every(field => typeof body[field] === 'string' && body[field].length <= 3000)) {
+      if (await visitRole(user,body.visitId) !== 'clinician') return json(403,{error:'Clinician access is required for this visit.'});
       const structured = Object.hasOwn(body, 'prescription') || Object.hasOwn(body, 'follow_up_on');
       const full = Object.hasOwn(body, 'session') || Object.hasOwn(body, 'recordingId');
       const details = {};

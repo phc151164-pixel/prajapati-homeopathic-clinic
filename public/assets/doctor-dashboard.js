@@ -2,8 +2,9 @@
 const $=id=>document.getElementById(id),content=$('content');
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const money=p=>'₹'+(p/100).toLocaleString('en-IN',{minimumFractionDigits:2});
-const sections=[['overview','Overview'],['calendar','Doctor calendar'],['settings','Timings & holidays'],['patients','Patient records'],['unpaid','Unpaid booking attempts'],['appointments','Appointments'],['fees','Consultation fees'],['clinic_requests','Pay at Clinic requests'],['pending','Pending payments'],['payments','Payment settings'],['alerts','Booking notifications'],['account','Security & account'],['repertorisation','Repertorisation'],['medicines','Medicine']];
-let smartClinic=false, editorBeforeClose=null;
+const sections=[['overview','Overview'],['calendar','Doctor calendar'],['settings','Timings & holidays'],['patients','Patient records'],['unpaid','Unpaid booking attempts'],['appointments','Appointments'],['fees','Consultation fees'],['clinic_requests','Pay at Clinic requests'],['pending','Pending payments'],['payments','Payment settings'],['alerts','Booking notifications'],['account','Security & account'],['repertorisation','Repertorisation'],['medicines','Medicine'],['clinic_units','Clinics & OPDs']];
+let smartClinic=false, opdOnly=false, editorBeforeClose=null;
+const opdSections = new Set(['clinic_units','account','repertorisation','medicines']);
 let section='overview',page=0,settings=null,profile=null,editorSave=null,busy=false,refreshTask=null;
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function button(text,fn,cls='secondary'){const n=el('button',text,cls);n.type='button';n.addEventListener('click',fn);return n;}
@@ -23,16 +24,17 @@ function card(title,parent=content){const n=el('section',undefined,'card');if(ti
 function badge(text){return el('span',text||'unlinked','badge '+text);}
 function table(parent,head,rows){const wrap=el('div',undefined,'table-wrap'),t=el('table'),h=el('thead'),tr=el('tr');head.forEach(x=>tr.append(el('th',x)));h.append(tr);t.append(h);const body=el('tbody');rows.forEach(row=>{const tr=el('tr');row.forEach(value=>{const td=el('td');td.append(value instanceof Node?value:document.createTextNode(value??'—'));tr.append(td);});body.append(tr);});t.append(body);wrap.append(t);parent.append(wrap);if(!rows.length)parent.append(el('p','No matching records.','empty'));}
 function pager(parent,more,reload){const n=el('div',undefined,'pager'),prev=button('← Previous',()=>{page--;reload();}),next=button('Next →',()=>{page++;reload();});prev.disabled=page===0;next.disabled=!more;n.append(prev,el('span','Page '+(page+1)),next);parent.append(n);}
-function modal(title,fields,save,{workspace=false,beforeClose=null}={}){
+function modal(title,fields,save,{workspace=false,beforeClose=null,readOnly=false}={}){
  const editor=$('editor'),body=$('editorFields');
  editor.classList.toggle('phc-consultation-editor',workspace);
  $('editorTitle').textContent=title;
  body.replaceChildren(...fields);
  body.scrollTop=0;
  message('',false,'editorMessage');
- editorSave=save;
+ editorSave=readOnly?null:save;
  editorBeforeClose=beforeClose;
  $('editorSave').textContent=workspace?'Save reviewed consultation':'Save changes';
+ $('editorSave').hidden=readOnly;
  editor.showModal();
 }
 const canCloseEditor=()=>!busy&&(!editorBeforeClose||editorBeforeClose());
@@ -53,7 +55,21 @@ async function submitEditor(submitter){
 }
 $('editorForm').onsubmit=e=>{e.preventDefault();void submitEditor(e.submitter);};
 function showLogin(){window.PHCSmartClinic?.close();window.PHCSmartClinic?.clearAccount();$('editor').close();$('editorFields').replaceChildren();editorSave=null;smartClinic=false;$('smartThemeNav').hidden=true;PHCPatientExport.clear();$('appView').hidden=true;$('loginView').hidden=false;content.replaceChildren();profile=null;settings=null;}
-async function enter(user,features){smartClinic=features.smartClinic===true&&Boolean(window.PHCSmartClinic);$('smartThemeNav').hidden=!smartClinic;if(smartClinic)window.PHCSmartClinic.init(user.id||user.email);$('password').value='';$('loginView').hidden=true;$('appView').hidden=false;$('accountEmail').textContent=user.email;await navigate('overview');}
+async function enter(user,features){
+ smartClinic=features.smartClinic===true&&Boolean(window.PHCSmartClinic);
+ opdOnly=Boolean(user.opdOnly);
+ if(opdOnly&&!smartClinic)throw Error('This deployment does not offer the OPD workspace.');
+ for(const item of $('nav').querySelectorAll('[data-section]')){
+  item.hidden=(opdOnly&&!opdSections.has(item.dataset.section))||(!smartClinic&&item.dataset.section==='clinic_units');
+ }
+ $('smartThemeNav').hidden=!smartClinic;
+ if(smartClinic)window.PHCSmartClinic.init(user.id||user.email);
+ $('password').value='';
+ $('loginView').hidden=true;
+ $('appView').hidden=false;
+ $('accountEmail').textContent=user.email;
+ await navigate(opdOnly?'clinic_units':'overview');
+}
 $('loginForm').onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const session=await api('doctor-auth',{action:'login',email:$('email').value.trim(),password:$('password').value},false);await enter(session.user,session);}catch(e){message(e.message,true,'loginMessage');}finally{b.disabled=false;}};
 $('recoverButton').onclick=async()=>{try{const r=await api('doctor-auth',{action:'recover',email:$('email').value.trim()},false);message(r.message,false,'loginMessage');}catch(e){message(e.message,true,'loginMessage');}};
 $('logout').onclick=async()=>{try{await api('doctor-auth',{action:'logout'},false);}catch{}showLogin();};
@@ -61,12 +77,64 @@ for(const [key,title]of sections){const item=button(title,()=>navigate(key));ite
 const themeNav=button('Toggle light / dark theme',()=>window.PHCSmartClinic.toggleTheme());
 themeNav.id='smartThemeNav';themeNav.hidden=true;
 $('nav').append(themeNav);
-async function navigate(key){window.PHCSmartClinic?.close();PHCPatientExport.clear();section=key;page=0;message('');[...$('nav').children].forEach((n,i)=>n.classList.toggle('active',sections[i]?.[0]===key));$('pageTitle').textContent=sections.find(s=>s[0]===key)[1];content.replaceChildren(el('p','Loading…'));try{if(key==='medicines'){if(smartClinic)await window.PHCSmartClinic.medicines(content,api);else{content.replaceChildren();card().append(el('p','Medicine is unavailable in this environment.','help'));}}else if(key==='repertorisation'){if(smartClinic)await window.PHCSmartClinic.repertorisation(content,api);else{content.replaceChildren();card().append(el('p','Repertorisation is unavailable in this environment.','help'));}}else if(key==='patients')await patients();else if(key==='appointments'||key==='overview')await appointments();else if(key==='calendar')await calendar();else if(key==='clinic_requests')await clinicRequests();else if(key==='alerts')await bookingAlerts();else if(key==='unpaid')await unpaidAttempts();else if(key==='pending')await pendingPayments();else if(['settings','fees','payments'].includes(key))await clinicSettings();else await account();}catch(e){content.replaceChildren();message(e.message,true);}}
+async function navigate(key){window.PHCSmartClinic?.close();PHCPatientExport.clear();section=key;page=0;message('');[...$('nav').children].forEach((n,i)=>n.classList.toggle('active',sections[i]?.[0]===key));$('pageTitle').textContent=sections.find(s=>s[0]===key)[1];content.replaceChildren(el('p','Loading…'));try{if(key==='clinic_units')await clinicUnits();else if(key==='medicines'){if(smartClinic)await window.PHCSmartClinic.medicines(content,api);else{content.replaceChildren();card().append(el('p','Medicine is unavailable in this environment.','help'));}}else if(key==='repertorisation'){if(smartClinic)await window.PHCSmartClinic.repertorisation(content,api);else{content.replaceChildren();card().append(el('p','Repertorisation is unavailable in this environment.','help'));}}else if(key==='patients')await patients();else if(key==='appointments'||key==='overview')await appointments();else if(key==='calendar')await calendar();else if(key==='clinic_requests')await clinicRequests();else if(key==='alerts')await bookingAlerts();else if(key==='unpaid')await unpaidAttempts();else if(key==='pending')await pendingPayments();else if(['settings','fees','payments'].includes(key))await clinicSettings();else await account();}catch(e){content.replaceChildren();message(e.message,true);}}
 function datesToolbar(parent,defaults={}){const n=el('form',undefined,'toolbar');n.append(field('from','From','date',defaults.from||today()),field('to','To','date',defaults.to||today()),field('status','Status','select',defaults.status||'',[['','All'],['paid','Online paid'],['clinic_paid','Cash received'],['clinic_due','Clinic payment due'],['planned','Planned visit'],['completed','Completed visit'],['no_show','No show']]),field('kind','Consultation','select',defaults.kind||'',[['','All'],['new','New patient'],['followup','Follow-up']]));const b=el('button','Apply');n.append(b);parent.append(n);return n;}
 let appointmentFilter={},patientFilter={};
 function openConsultation(visit, mode) {
- const patientVisit={...visit,patientName:profile?.full_name,patientCode:profile?.patient_id};
+ const patientVisit={...visit,patientName:visit.patientName||profile?.full_name,patientCode:visit.patientCode||profile?.patient_id};
  return window.PHCSmartClinic.consultation(patientVisit,{api,field,el,button,modal,message,submitEditor},mode);
+}
+
+async function clinicUnits(selected='', offset=0){
+ const route='smart-clinic?section=clinic-units';
+ const {units}=await api(route);
+ if(section!=='clinic_units')return;
+ content.replaceChildren();
+ const panel=card('Clinics & OPDs');
+ if(!opdOnly)panel.append(button('Add clinic / OPD',()=>modal('Add clinic / OPD',[
+  field('clinic','Clinic name'),field('opd','OPD name')
+ ],async data=>{
+  const {unit}=await api(route,{action:'create',...data});
+  await clinicUnits(unit.id);
+ })));
+ if(!units.length){panel.append(el('p','No OPDs are available for this account.','help'));return;}
+ const chosen=units.some(unit=>unit.id===selected)?selected:units[0].id;
+ const picker=field('unit','Clinic / OPD','select',chosen,units.map(unit=>[unit.id,unit.clinic_name+' / '+unit.opd_name]));
+ picker.lastChild.onchange=()=>clinicUnits(picker.lastChild.value).catch(error=>message(error.message,true));
+ panel.append(picker);
+ const {visits,members,role,more}=await api(route+'&'+new URLSearchParams({unitId:chosen,offset}));
+ if(!panel.isConnected)return;
+ if(!opdOnly){
+  panel.append(button('Grant OPD access',()=>modal('Grant OPD access',[
+   field('userId','Existing Supabase Auth user ID'),field('role','OPD role','select','clinician',[
+    ['clinician','Clinician'],['viewer','Viewer']
+   ])
+  ],async data=>{
+   await api(route,{action:'grant',unitId:chosen,...data});
+   await clinicUnits(chosen);
+  })));
+  table(panel,['User ID','Role',''],(members||[]).map(member=>[member.user_id,member.role,
+   button('Revoke access',()=>modal('Revoke this OPD access',[el('p',member.user_id)],async()=>{
+    await api(route,{action:'revoke',unitId:chosen,userId:member.user_id});
+    await clinicUnits(chosen);
+   }))]));
+ }
+ const list=card('Assigned visits');
+ table(list,['Patient','Visit date','Visit time',''],visits.map(visit=>[visit.patientName,visit.visit_date,visit.visit_time,
+  button('Open assigned visit',()=>openConsultation({...visit,readOnly:role==='viewer'}))]));
+ if(offset)list.append(button('Previous visits',()=>clinicUnits(chosen,offset-50).catch(error=>message(error.message,true))));
+ if(more)list.append(button('More visits',()=>clinicUnits(chosen,offset+50).catch(error=>message(error.message,true))));
+}
+
+async function assignVisitToOpd(visit){
+ const route='smart-clinic?section=clinic-units';
+ const {units}=await api(route);
+ if(!units.length){message('Add a clinic / OPD before assigning a visit.',true);return;}
+ modal('Assign visit to clinic / OPD',[field('unitId','Clinic / OPD','select','',[
+  ['','Choose a clinic / OPD'],...units.map(unit=>[unit.id,unit.clinic_name+' / '+unit.opd_name])
+ ])],async data=>{
+  await api(route,{action:'assign',visitId:visit.id,...data});
+ });
 }
 
 function patientCaseSearch(patientId) {
@@ -217,7 +285,7 @@ function patientEditor(patient,caseMode){
  });
 }
 async function patients(){content.replaceChildren();const c=card('Patient records'),top=el('div',undefined,'split');top.append(el('p','Names or phone numbers alone never merge patient records.','help'),button('+ Register patient',()=>patientEditor(null),''));c.append(top);const search=el('form',undefined,'toolbar');search.append(field('search','Name, mobile or Patient ID','search',patientFilter.search||''));search.append(field('from','Appointment from','date',patientFilter.from||''),field('to','Appointment to','date',patientFilter.to||''),field('kind','Consultation','select',patientFilter.kind||'',[['','All'],['new','New'],['followup','Follow-up']]),field('status','Status','select',patientFilter.status||'',[['','All'],['held','Held'],['paid','Paid'],['completed','Completed'],['planned','Planned'],['cancelled','Cancelled']]));search.append(el('button','Search'));const exportArea=el('div',undefined,'export-download');const exportButton=button('Download Excel (.xlsx)',async()=>{exportButton.disabled=true;try{const filter=Object.fromEntries(new FormData(search));filter.filterVisits=String(Boolean(filter.from||filter.to||filter.kind||filter.status));const records=await PHCPatientExport.collect(f=>read('patients',f),filter,count=>{exportButton.textContent='Preparing '+count+' patients…';});PHCPatientExport.download(records,'PHC-patients-'+today()+'.xlsx',exportArea);message('Excel ready: '+records.length+' patients. Tap Save Excel file to download, then save it to Files if prompted.');}catch(error){message(error.message,true);}finally{exportButton.disabled=false;exportButton.textContent='Download Excel (.xlsx)';}});search.append(exportButton);c.append(search,el('p','Excel includes all patients matching the filters above, across every page.','help'),exportArea);search.onsubmit=e=>{e.preventDefault();patientFilter=Object.fromEntries(new FormData(search));patientFilter.filterVisits=String(Boolean(patientFilter.from||patientFilter.to||patientFilter.kind||patientFilter.status));page=0;patients().catch(e=>message(e.message,true));};const r=await read('patients',patientFilter),rows=r.items||[];table(c,['Patient ID','Name','Mobile','Registered','Completed',''],rows.slice(0,30).map(p=>[p.patient_id,p.full_name,p.mobile,p.registered_at.slice(0,10),p.completed_visits,button('Open profile',()=>openPatient(p.id))]));pager(c,rows.length>30,()=>patients().catch(e=>message(e.message,true)));}
-async function openPatient(id,visitPage=0,caseMode){try{const r=await read('patient',{patientId:id,page:visitPage});if(!r.patient)throw Error('Patient not found.');profile=r.patient;if(profile.merged_into){await openPatient(profile.merged_into,0,caseMode);return;}content.replaceChildren();const c=card(),head=el('div',undefined,'split'),title=el('div',undefined,'profile-title'),avatar=el('div',profile.full_name[0],'avatar'),names=el('div');names.append(el('h2',profile.full_name),el('p',profile.patient_id+' · '+profile.mobile));title.append(avatar,names);const profileActions=el('div',undefined,'actions');profileActions.append(button('Edit details',()=>patientEditor(profile)),button('Link returning patient',()=>mergePatient()));head.append(title,profileActions);c.append(head,el('p','Registered '+profile.registered_at.slice(0,10)+' · Completed visits: '+r.summary.completed+' · Upcoming plans: '+r.summary.upcoming,'help'),el('p','First appointment: '+(r.summary.first||'—')+' · Latest appointment: '+(r.summary.latest||'—'),'help'));if(profile.admin_notes)c.append(el('p',profile.admin_notes));for(const source of r.source_profiles||[]){const retained=el('details');retained.append(el('summary','Retained notes · '+source.patient_id),el('p',source.notes||'No administrative notes'));c.append(retained);}const visits=card('Consultations & follow-ups');if(smartClinic)visits.append(button('Start new follow-up',()=>visitEditor(null,caseMode||'record','followup',true),''),patientCaseSearch(id));visits.append(button('+ Add manual visit / follow-up',()=>visitEditor(null,caseMode),''),el('p','Manual entries record walk-in visits or follow-up plans. They do not reserve an online slot or record payment.','help'));for(const v of r.visits){const n=el('article',undefined,'visit'),actions=el('div',undefined,'actions');n.append(el('h3',v.visit_date+' · '+v.visit_time+' · '+v.kind),el('p',v.mode+' · '+v.state+' · '+(v.payment_status||'Manual entry; payment not recorded')+(v.receipt_number?' · Cash receipt #'+v.receipt_number:''),'help'));if(v.notes)n.append(el('pre',v.notes));actions.append(button('Edit visit notes',()=>visitEditor(v)),button('Update visit status',()=>visitState(v)));if(smartClinic)actions.append(button(caseMode?'Continue with this visit':'Consultation document',()=>openConsultation(v,caseMode)));n.append(actions);visits.append(n);}const p=el('div',undefined,'pager');if(visitPage)p.append(button('← Newer',()=>openPatient(id,visitPage-1,caseMode)));if(r.visits.length===100)p.append(button('Older visits →',()=>openPatient(id,visitPage+1,caseMode)));visits.append(p);message('');}catch(e){message(e.message,true);}}
+async function openPatient(id,visitPage=0,caseMode){try{const r=await read('patient',{patientId:id,page:visitPage});if(!r.patient)throw Error('Patient not found.');profile=r.patient;if(profile.merged_into){await openPatient(profile.merged_into,0,caseMode);return;}content.replaceChildren();const c=card(),head=el('div',undefined,'split'),title=el('div',undefined,'profile-title'),avatar=el('div',profile.full_name[0],'avatar'),names=el('div');names.append(el('h2',profile.full_name),el('p',profile.patient_id+' · '+profile.mobile));title.append(avatar,names);const profileActions=el('div',undefined,'actions');profileActions.append(button('Edit details',()=>patientEditor(profile)),button('Link returning patient',()=>mergePatient()));head.append(title,profileActions);c.append(head,el('p','Registered '+profile.registered_at.slice(0,10)+' · Completed visits: '+r.summary.completed+' · Upcoming plans: '+r.summary.upcoming,'help'),el('p','First appointment: '+(r.summary.first||'—')+' · Latest appointment: '+(r.summary.latest||'—'),'help'));if(profile.admin_notes)c.append(el('p',profile.admin_notes));for(const source of r.source_profiles||[]){const retained=el('details');retained.append(el('summary','Retained notes · '+source.patient_id),el('p',source.notes||'No administrative notes'));c.append(retained);}const visits=card('Consultations & follow-ups');if(smartClinic)visits.append(button('Start new follow-up',()=>visitEditor(null,caseMode||'record','followup',true),''),patientCaseSearch(id));visits.append(button('+ Add manual visit / follow-up',()=>visitEditor(null,caseMode),''),el('p','Manual entries record walk-in visits or follow-up plans. They do not reserve an online slot or record payment.','help'));for(const v of r.visits){const n=el('article',undefined,'visit'),actions=el('div',undefined,'actions');n.append(el('h3',v.visit_date+' · '+v.visit_time+' · '+v.kind),el('p',v.mode+' · '+v.state+' · '+(v.payment_status||'Manual entry; payment not recorded')+(v.receipt_number?' · Cash receipt #'+v.receipt_number:''),'help'));if(v.notes)n.append(el('pre',v.notes));actions.append(button('Edit visit notes',()=>visitEditor(v)),button('Update visit status',()=>visitState(v)));if(smartClinic)actions.append(button(caseMode?'Continue with this visit':'Consultation document',()=>openConsultation(v,caseMode)),button('Assign to clinic / OPD',()=>assignVisitToOpd(v).catch(error=>message(error.message,true))));n.append(actions);visits.append(n);}const p=el('div',undefined,'pager');if(visitPage)p.append(button('← Newer',()=>openPatient(id,visitPage-1,caseMode)));if(r.visits.length===100)p.append(button('Older visits →',()=>openPatient(id,visitPage+1,caseMode)));visits.append(p);message('');}catch(e){message(e.message,true);}}
 function mergePatient(){modal('Use one verified patient profile',[el('p','After verifying identity, move this profile’s visit history into the existing permanent Patient ID. No booking or payment is edited. The original profile is retained as an alias, including its original notes.','help'),field('target_code','Existing permanent Patient ID (for example PHC-000001)'),field('identity_confirmed','Identity verified','select','false',[['false','Select after verifying'],['true','I verified both profiles belong to the same patient']])],async data=>{const r=await write('patient_merge',{...data,source_id:profile.id,version:profile.version});await openPatient(r.result.id);});}
 function visitEditor(visit, caseMode, kind='followup', followUpCase=false) {
  const localTime = followUpCase ? new Intl.DateTimeFormat('en-GB', {
@@ -355,7 +423,7 @@ async function clinicSettings(){settings=await read('settings');const config=str
  else if(section==='fees'){const c=card('Consultation fees'),form=el('form');form.append(el('p','New fees apply only to newly reserved bookings. Existing amounts and Razorpay orders are preserved.','help'),field('newFee','New-patient fee (₹)','number',config.newFeePaise/100),field('followupFee','Follow-up fee (₹)','number',config.followupFeePaise/100));form.querySelectorAll('input').forEach(n=>{n.min=1;n.max=100000;n.step='.01';n.required=true;});form.append(el('button','Save fees'));form.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));saveSettings({...config,newFeePaise:Math.round(Number(d.newFee)*100),followupFeePaise:Math.round(Number(d.followupFee)*100)});};c.append(form);}
  else{const c=card('Payment options');c.append(el('h3','Razorpay online payments'),el('p','This setting can pause online booking. It cannot activate live payments or change payment credentials. The deployment safety switch must also permit booking.','help'));const check=el('label',undefined,'checkbox'),input=el('input');input.type='checkbox';input.checked=config.onlineEnabled;check.append(input,document.createTextNode('Allow online booking when deployment permits it'));c.append(check,button('Save payment option',()=>saveSettings({...config,onlineEnabled:input.checked}),''),el('hr'),el('h3','Pay at Clinic'),el('p','Patients send requests. Doctor approval reserves the slot; payment stays due until cash is physically received and a receipt is recorded. This never changes Razorpay payments.','help'));const cash=field('clinic','Allow Pay at Clinic requests','select',String(config.payAtClinic),[['false','OFF'],['true','ON — doctor approval required']]);c.append(cash,button('Save clinic request option',()=>saveSettings({...config,payAtClinic:cash.querySelector('select').value==='true'}),''));}}
 async function saveSettings(config){try{await write('settings_save',{config,version:settings.version});await clinicSettings();message('Settings saved. New booking availability will use them.');}catch(e){message(e.message,true);}}
-async function account(){content.replaceChildren();const c=card('Account security');c.append(el('p','Only explicitly authorized clinic accounts can access this workspace. There is no public registration. Sessions use secure cookies; patient data is not stored in browser local storage.','help'),button('Change password',()=>passwordEditor()));const a=card('Recent audit activity'),r=await read('audit');table(a,['Time (Asia/Kolkata)','Action','Record reference'],(r.items||[]).slice(0,30).map(x=>[new Date(x.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}),x.action,x.entity_id]));pager(a,(r.items||[]).length>30,()=>account().catch(e=>message(e.message,true)));}
+async function account(){content.replaceChildren();const c=card('Account security');c.append(el('p','Only explicitly authorized clinic accounts can access this workspace. There is no public registration. Sessions use secure cookies; patient data is not stored in browser local storage.','help'),button('Change password',()=>passwordEditor()));if(opdOnly)return;const a=card('Recent audit activity'),r=await read('audit');table(a,['Time (Asia/Kolkata)','Action','Record reference'],(r.items||[]).slice(0,30).map(x=>[new Date(x.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}),x.action,x.entity_id]));pager(a,(r.items||[]).length>30,()=>account().catch(e=>message(e.message,true)));}
 function passwordEditor(){const fields=[field('password','New password (at least 12 characters)','password'),field('confirm','Confirm new password','password')];fields.forEach(f=>{f.querySelector('input').minLength=12;f.querySelector('input').required=true;f.querySelector('input').autocomplete='new-password';});modal('Change password',fields,async data=>{if(data.password!==data.confirm)throw Error('Passwords do not match.');await api('doctor-auth',{action:'password',password:data.password},false);showLogin();message('Password changed. Sign in again.',false,'loginMessage');});}
 (async()=>{
  const u=new URL(location.href),fragment=new URLSearchParams(location.hash.slice(1));

@@ -27,8 +27,8 @@ async function member(token){
  if(!token||token.length>8192)return null;
  const user=await auth('user','GET',undefined,token);
  if(!/^[a-f0-9-]{36}$/i.test(user.id||''))return null;
- const rows=await supa('phc_admin_accounts?select=user_id&user_id=eq.'+encodeURIComponent(user.id)+'&active=eq.true&limit=1');
- return rows.length===1?{id:user.id,email:user.email}:null;
+ const rows=await supa('phc_admin_accounts?select=*&user_id=eq.'+encodeURIComponent(user.id)+'&active=eq.true&limit=1');
+ return rows.length===1?{id:user.id,email:user.email,...(rows[0].opd_only ? {opdOnly:true} : {})}:null;
 }
 async function identify(event){try{return await member(cookies(event)[cookieNames[0]]);}catch{return null;}}
 function withSession(result,session){

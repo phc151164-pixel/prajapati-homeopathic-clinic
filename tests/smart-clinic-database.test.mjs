@@ -172,3 +172,47 @@ test('consultation database enforces authorization, consent, version and review 
     await db.close();
   }
 });
+
+test('OPD permissions and previous comparison are scoped to the current visit unit', async () => {
+  const db = await PGlite.create();
+  try {
+    await db.exec(`
+      CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
+      CREATE TABLE public.phc_admin_accounts(user_id uuid PRIMARY KEY,active boolean NOT NULL);
+      CREATE TABLE public.phc_visits(id uuid PRIMARY KEY,patient_id uuid NOT NULL,visit_date date NOT NULL,visit_time text NOT NULL);
+      CREATE TABLE public.phc_consultation_documents(visit_id uuid PRIMARY KEY,history text NOT NULL);
+      GRANT SELECT ON public.phc_admin_accounts,public.phc_visits,public.phc_consultation_documents TO service_role;
+      INSERT INTO public.phc_admin_accounts VALUES ('${doctor}',true),('${inactive}',false);
+      INSERT INTO public.phc_visits VALUES
+        ('${visit}','${doctor}','2026-12-12','11:00'),
+        ('${unrelatedVisit}','${doctor}','2026-12-13','11:00'),
+        ('${followUpVisit}','${doctor}','2026-12-18','11:00');
+      INSERT INTO public.phc_consultation_documents VALUES
+        ('${visit}','Same unit'),('${unrelatedVisit}','Other unit');
+    `);
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261216071835_phc_clinic_opd_access.sql',import.meta.url),'utf8'));
+    assert.equal((await db.query('SELECT opd_only FROM public.phc_admin_accounts WHERE user_id = $1',[doctor])).rows[0].opd_only,false);
+    const [{id:unit},{id:otherUnit}] = (await db.query(
+      "INSERT INTO public.phc_clinic_units(clinic_name,opd_name) VALUES ('Synthetic clinic','General'),('Synthetic clinic','Second OPD') RETURNING id"
+    )).rows;
+    await db.query('UPDATE public.phc_admin_accounts SET opd_only=true');
+    await db.query("INSERT INTO public.phc_opd_members VALUES ($1,$3,'viewer'),($2,$3,'clinician')",[doctor,inactive,unit]);
+    await db.query('INSERT INTO public.phc_opd_visits VALUES ($1,$4),($2,$4),($3,$5)',[visit,followUpVisit,unrelatedVisit,unit,otherUnit]);
+    const role = (actor,id) => db.query('SELECT public.phc_opd_visit_role($1,$2) AS role',[actor,id]);
+    await db.exec('SET ROLE authenticated');
+    await assert.rejects(db.query('SELECT * FROM public.phc_clinic_units'),{code:'42501'});
+    await assert.rejects(role(doctor,visit),{code:'42501'});
+    await db.exec('SET ROLE service_role');
+    assert.equal((await role(doctor,visit)).rows[0].role,'viewer');
+    assert.equal((await role(doctor,unrelatedVisit)).rows[0].role,null);
+    assert.equal((await role(inactive,visit)).rows[0].role,null);
+    const previous = (actor,id) => db.query('SELECT public.phc_opd_previous_consultation($1,$2) AS previous',[actor,id]);
+    assert.equal((await previous(doctor,followUpVisit)).rows[0].previous.history,'Same unit');
+    assert.equal((await previous(doctor,unrelatedVisit)).rows[0].previous,null);
+    await db.query('DELETE FROM public.phc_opd_members WHERE user_id=$1 AND unit_id=$2',[doctor,unit]);
+    assert.equal((await role(doctor,visit)).rows[0].role,null);
+    assert.equal((await previous(doctor,followUpVisit)).rows[0].previous,null);
+  } finally {
+    await db.close();
+  }
+});

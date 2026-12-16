@@ -1442,7 +1442,9 @@
       const header = table.createTHead().insertRow();
       const hasQuantity = documentRecord.prescription.some(prescriptionQuantity);
       for (const label of ['Medicine', 'Potency', ...(hasQuantity ? ['Quantity'] : []), 'Days', 'Directions']) {
-        header.append(node('th', label));
+        const cell = node('th', label);
+        cell.scope = 'col';
+        header.append(cell);
       }
       const body = table.createTBody();
       for (const entry of documentRecord.prescription) {
@@ -1518,7 +1520,127 @@
     setTimeout(() => URL.revokeObjectURL(url),30000);
   }
 
-  function savedConsultationSummary(saved, ui, previous = false) {
+  const saarasLanguages = [
+    ['unknown','Auto-detect'],['hi-IN','Hindi / Hinglish'],['en-IN','English'],
+    ['as-IN','Assamese'],['bn-IN','Bengali'],['brx-IN','Bodo'],['doi-IN','Dogri'],
+    ['gu-IN','Gujarati'],['kn-IN','Kannada'],['kok-IN','Konkani'],['ks-IN','Kashmiri'],
+    ['mai-IN','Maithili'],['ml-IN','Malayalam'],['mni-IN','Manipuri'],['mr-IN','Marathi'],
+    ['ne-IN','Nepali'],['od-IN','Odia'],['pa-IN','Punjabi'],['sa-IN','Sanskrit'],
+    ['sat-IN','Santali'],['sd-IN','Sindhi'],['ta-IN','Tamil'],['te-IN','Telugu'],['ur-IN','Urdu']
+  ];
+  const saarasModes = [['transcribe','Original language'],['codemix','Indian language and English'],['translate','English translation']];
+
+  function speakerReview({saved,id,ui,preview,play,audio}) {
+    const box = node('details');
+    const consent = node('input');
+    consent.type = 'checkbox';
+    const consentLabel = node('label');
+    consentLabel.className = 'checkbox';
+    consentLabel.append(consent,node('span','Patient consents to sending this recording to Saaras for speaker transcription.'));
+    const status = node('p');
+    status.setAttribute('role','status');
+    const output = node('div');
+    const language = ui.field('batchLanguage','Spoken language','select','unknown',saarasLanguages);
+    const mode = ui.field('batchMode','Transcript output','select','transcribe',saarasModes);
+    const storageKey = 'phc-saaras-ticket:' + saved.visit_id + ':' + id;
+    let ticket;
+    let started = false;
+    try { ticket = sessionStorage.getItem(storageKey) || undefined; } catch {}
+    function remember(value) {
+      ticket = value;
+      try {
+        if (ticket) sessionStorage.setItem(storageKey,ticket);
+        else sessionStorage.removeItem(storageKey);
+      } catch {}
+    }
+    const run = action(ticket ? 'Resume speaker transcription' : 'Generate speaker transcript',async () => {
+      if (!consent.checked) { consent.focus(); return; }
+      run.disabled = true;
+      status.textContent = 'Preparing the speaker transcript…';
+      try {
+        const request = (action,extra) => ui.api(endpoint + '?section=speaker-transcription',{
+          action,visitId:saved.visit_id,recordingId:id,consent:true,ticket,...extra
+        });
+        if (!ticket) {
+          const result = await request('prepare',{language:language.querySelector('select').value,mode:mode.querySelector('select').value});
+          remember(result.ticket);
+        }
+        if (!box.isConnected || !consent.checked) return;
+        let result = await request(started ? 'status' : 'start');
+        started = true;
+        status.textContent = 'Saaras is transcribing the saved recording…';
+        for (let attempt = 0; result.state === 'pending' && attempt < 60; attempt++) {
+          await new Promise(resolve => setTimeout(resolve,10000));
+          if (!box.isConnected || !consent.checked) return;
+          result = await request('status');
+        }
+        if (!box.isConnected || !consent.checked) return;
+        if (result.state === 'failed') {
+          remember(undefined);
+          started = false;
+          status.textContent = 'Saaras could not transcribe this recording.';
+        } else if (result.state === 'ready') {
+          status.textContent = 'Review the speaker assignments and listen to the original audio.';
+          revealSegments(result.segments);
+        } else status.textContent = 'Saaras is still processing. Resume to check again.';
+      } catch (error) {
+        if (/session expired/iu.test(error.message)) { remember(undefined); started = false; }
+        status.textContent = error.message;
+      } finally {
+        run.textContent = ticket ? 'Resume speaker transcription' : 'Generate speaker transcript';
+        run.disabled = false;
+      }
+    });
+    function revealSegments(segments) {
+      const roles = new Map();
+      const labels = node('div');
+      labels.className = 'phc-panel-fields';
+      const list = node('ol');
+      for (const {speaker,text,start} of segments) {
+        if (!roles.has(speaker)) {
+          const name = 'Speaker ' + speaker;
+          const field = ui.field('speakerRole',name,'select',name,[
+            [name,'Unassigned'],['Patient','Patient'],['Clinician','Clinician'],['Attendant','Attendant']
+          ]);
+          const role = field.querySelector('select');
+          role.setAttribute('aria-label',name);
+          roles.set(speaker,role);
+          labels.append(field);
+        }
+        const item = node('li');
+        const seconds = Math.floor(start);
+        const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+        item.append(action('Play ' + time,async () => {
+          if (!audio.src) await play();
+          if (!audio.src || !audio.isConnected) return;
+          audio.currentTime = start;
+          await audio.play().catch(() => {});
+        }),node('p','Speaker ' + speaker + ' · ' + text));
+        list.append(item);
+      }
+      output.replaceChildren(labels,list,action('Append speaker transcript to visit',() => {
+        if (!consent.checked) { consent.focus(); return; }
+        const lines = segments.map(({speaker,text}) => roles.get(speaker).value + ': ' + text);
+        const combined = [preview.value.trim(),lines.join('\n')].filter(Boolean).join('\n');
+        if (combined.length > preview.maxLength) {
+          status.textContent = 'The new transcript would exceed the visit limit.';
+          return;
+        }
+        preview.value = combined;
+        preview.dispatchEvent(new Event('input'));
+        preview.dispatchEvent(new Event('phc:transcript-update'));
+        remember(undefined);
+        started = false;
+        run.textContent = 'Generate speaker transcript';
+        output.replaceChildren();
+        status.textContent = 'Transcript added. Review the visit before saving.';
+      }));
+    }
+    box.append(node('summary','Speaker transcription'),consentLabel,language,mode,run,status,output);
+    return box;
+  }
+
+  function savedConsultationSummary(saved, ui, previous = false, preview) {
     const box = node('section');
     if (previous) {
       const {history, observations, follow_up: notes, follow_up_on: next} = saved;
@@ -1547,7 +1669,7 @@
       audio.preload = 'none';
       const status = node('p');
       status.setAttribute('role', 'status');
-      const play = action('Play saved recording ' + (i + 1), async () => {
+      async function playRecording() {
         play.disabled = true;
         status.textContent = '';
         try {
@@ -1561,8 +1683,10 @@
         } finally {
           play.disabled = false;
         }
-      });
+      }
+      const play = action('Play saved recording ' + (i + 1),playRecording);
       box.append(play, audio, status);
+      if (preview) box.append(speakerReview({saved,id,ui,preview,play:playRecording,audio}));
     }
     return box;
   }
@@ -2144,7 +2268,7 @@
       }
       for (const [mode, label] of inputs) inputModes.append(action(label, () => selectInput(mode)));
       selectInput(activeMode);
-      const savedAudio = saved ? savedConsultationSummary(saved, ui) : node('div');
+      const savedAudio = saved ? savedConsultationSummary(saved,ui,false,visit.readOnly ? undefined : preview) : node('div');
       let previousRequest;
       const previousVisit = () => previousRequest ||= ui.api(endpoint + '?section=previous-consultation&visitId=' + visit.id)
         .then(result => result.previous).catch(error => {
@@ -2225,20 +2349,25 @@
             pendingAudio = {file, ...await ui.api(endpoint + '?section=recording',
               {visitId: visit.id, storageConsent: true, mime, size: file.size})};
           }
-          const payload = new FormData();
-          payload.append('cacheControl', '0');
-          payload.append('', file.slice(0, file.size, mime));
-          ui.message('Saving recording… Keep this window open.', false, 'editorMessage');
-          let response;
           try {
-            response = await fetch(pendingAudio.url, {method:'PUT', headers:{'x-upsert':'false'},
-              body:payload, signal:AbortSignal.timeout(180000)});
+            if (pendingAudio.resumable) {
+              await window.PHCRecordingUpload.upload(file,pendingAudio,(sent,total) => {
+                ui.message('Saving recording · ' + Math.round(sent * 100 / total) + '%',false,'editorMessage');
+              });
+            } else {
+              const payload = new FormData();
+              payload.append('cacheControl','0');
+              payload.append('',file.slice(0,file.size,mime));
+              ui.message('Saving recording… Keep this window open.',false,'editorMessage');
+              const response = await fetch(pendingAudio.url,{method:'PUT',headers:{'x-upsert':'false'},
+                body:payload,signal:AbortSignal.timeout(180000)});
+              if (!response.ok) {
+                pendingAudio = undefined;
+                throw Error('Recording upload failed.');
+              }
+            }
           } catch {
             throw Error('Recording upload interrupted. Your audio is still here. Try saving again.');
-          }
-          if (!response.ok) {
-            pendingAudio = undefined;
-            throw Error('Recording upload failed. Your audio is still here. Try saving again.');
           }
           pendingAudio.uploaded = true;
         }
@@ -2273,7 +2402,7 @@
             return false;
           }
         }
-      }, {workspace: true, beforeClose: () => {
+      }, {workspace: true, readOnly:visit.readOnly, beforeClose: () => {
         const edited = historyWithoutEmptyHeadings(history.value) !== historyWithoutEmptyHeadings(saved?.history || '') ||
           observations.value !== (saved?.observations || '') ||
           preview.value !== (saved?.session_details?.transcript || '') ||
@@ -2540,10 +2669,8 @@
     const supported = typeof Speech?.available === 'function' && 'processLocally' in Speech.prototype;
     const language = ui.field('voiceLanguage', uploadOnly ? 'Uploaded audio language' : 'On-device transcription language', 'select', 'hi-IN',
       [['hi-IN', 'Hindi (देवनागरी)'], ['hinglish', 'Hinglish (Roman letters)'], ['en-IN', 'English (India)']]);
-    const saarasLanguage = ui.field('saarasLanguage', 'Saaras spoken language', 'select', 'hi-IN',
-      [['hi-IN', 'Hindi / Hinglish'], ['en-IN', 'English'], ['unknown', 'Auto-detect']]);
-    const saarasOutput = ui.field('saarasOutput', 'Saaras transcript output', 'select', 'transcribe',
-      [['transcribe', 'Original language (Hindi in देवनागरी)'], ['codemix', 'Hindi + English words'], ['translate', 'English translation']]);
+    const saarasLanguage = ui.field('saarasLanguage','Saaras spoken language','select','hi-IN',saarasLanguages);
+    const saarasOutput = ui.field('saarasOutput','Saaras transcript output','select','transcribe',saarasModes);
     let retryPart, activeTranscriptions = 0;
     async function whileTranscribing(task) {
       activeTranscriptions++;
