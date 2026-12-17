@@ -570,6 +570,11 @@
   const clinging = /(?:माँ|मां|अभिभावक)\s*से\s*चिपक|\b(?:clings?|clinging) to (?:her |his |their )?(?:mother|father|parent)\b/iu;
   const frightWaking = /डर\s*कर\s*(?:नींद\s*से\s*)?(?:जाग|उठ)|(?:नींद\s*से|सोते\s*में)\s*डर\s*कर\s*(?:जाग|उठ)|\bwak(?:e|es|ing|es up|ing up) (?:with a fright|in fright|frightened|startled)\b/iu;
 
+  const nightFear = /(?:रात.{0,24}(?:डर|भय)|(?:डर|भय).{0,24}रात)|\b(?:fearful at night|afraid at night|fear at night)\b/iu;
+  const rattlingCough = /(?:खाँसी|खांसी|खासी).{0,35}(?:घरघर|खड़खड़)|(?:घरघर|खड़खड़).{0,30}(?:खाँसी|खांसी|खासी)|\brattl\w* cough\b|\bcough.{0,24}\brattl\w*/iu;
+  const chestMucus = /(?:छाती|सीने).{0,35}(?:बलगम|कफ)|\bchest.{0,24}\b(?:mucus|phlegm)|\b(?:mucus|phlegm) in (?:the )?chest\b/iu;
+  const stoolAvoidance = /(?:मल|पाखाना|टट्टी).{0,25}(?:रोक|बैठने से बच)|\b(?:withhold\w*|retain\w*|holds? back) (?:the )?stool\b/iu;
+
   function caseEvidence(text, translations) {
     let speaker = '';
     const candidates = [];
@@ -608,6 +613,10 @@
         }
         if (clinging.test(phrase)) matches.push({chapter:'Mind',terms:'clinging'});
         if (frightWaking.test(phrase)) matches.push({chapter:'Sleep',terms:'waking fright'});
+        if (nightFear.test(phrase)) matches.push({chapter:'Mind',terms:'fear night'});
+        if (rattlingCough.test(phrase)) matches.push({chapter:'Cough',terms:'rattling'});
+        if (chestMucus.test(phrase)) matches.push({chapter:'Chest',terms:'catarrh'});
+        if (stoolAvoidance.test(phrase)) matches.push({chapter:'Rectum',terms:'retention stool'});
         if (context.chapter === 'Cough') {
           if (coughWhenLying.test(phrase)) {
             if (coughRelief.test(phrase)) details.relief = 'When lying down';
@@ -1883,7 +1892,7 @@
         status.textContent = 'Select Copy in your browser.';
       }
     }));
-    function prepareSymptoms({scan = false} = {}) {
+    function prepareSymptoms({scan = false, focus = true} = {}) {
       const text = original();
       if (!text || audioBusy()) {
         status.textContent = 'Finish transcribing or enter notes before selecting symptoms.';
@@ -1898,8 +1907,8 @@
       symptomList.replaceChildren();
       appendSymptoms();
       symptoms.hidden = false;
-      symptomTitle.focus();
-      if (scan && found.some(candidate => candidate.checked)) void findMatches();
+      if (focus) symptomTitle.focus();
+      if (scan && found.some(candidate => candidate.checked)) void findMatches({focus});
     }
     const choose = action('Select symptoms', () => prepareSymptoms());
     const scan = action('Find rubrics from this case', () => prepareSymptoms({scan:true}));
@@ -1958,7 +1967,7 @@
       find.disabled = !found.some(entry => entry.checked);
       if (!found.length) symptomList.append(node('li', 'No symptom excerpts found. Review the wording in Preview.'));
     }
-    async function findMatches() {
+    async function findMatches({focus = true} = {}) {
       if (audioBusy()) return;
       const version = ++matchVersion;
       const checked = found.filter(entry => entry.checked);
@@ -1968,7 +1977,7 @@
       matches.hidden = false;
       selected.box.hidden = false;
       finder.box.hidden = false;
-      matchTitle.focus();
+      if (focus) matchTitle.focus();
       try {
         const entries = await library();
         const caseSources = selectedSources();
@@ -2086,11 +2095,21 @@
         if (box.isConnected) status.textContent = 'Saved rubrics are available. Some grades could not be loaded.';
       });
     }
+    let lastScannedText;
+    function suggestFromTranscript() {
+      const text = original();
+      if (!box.hidden && text && !notesMode() && !audioBusy() && text !== lastScannedText) {
+        lastScannedText = text;
+        prepareSymptoms({scan:true,focus:false});
+      }
+    }
+    preview.addEventListener('phc:transcription-settled', suggestFromTranscript);
     function open() {
       box.hidden = false;
       updatePreview();
       title.focus();
       restore();
+      suggestFromTranscript();
     }
     return {box, open, restore, invalidate, selection, selectedSources, library, close: () => {
       matchVersion++;
@@ -2675,7 +2694,10 @@
     async function whileTranscribing(task) {
       activeTranscriptions++;
       try { return await task(); }
-      finally { activeTranscriptions--; }
+      finally {
+        activeTranscriptions--;
+        if (!activeTranscriptions) target.dispatchEvent(new Event('phc:transcription-settled'));
+      }
     }
     const retry = action('Retry Saaras transcription', () => {
       if (retryPart) void whileTranscribing(retryPart);

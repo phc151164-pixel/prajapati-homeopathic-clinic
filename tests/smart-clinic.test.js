@@ -720,3 +720,14 @@ test('reviewed scan rubrics retain the source path and count only explicit grade
   assert.throws(() => make('Cough → Expectoration', '111', 'Synthetic | 0'), /grade/);
   assert.throws(() => make('Cough → Expectoration', '111', 'Synthetic | 2\nSynthetic | 3'), /once/);
 });
+
+test('specific Hindi and English complaints keep their chapter and spoken evidence', () => {
+  const {caseEvidence} = require('../public/assets/smart-clinic.js');
+  const hindi = caseEvidence('रात में डर लगता है। खाँसी के साथ घरघराहट है। सीने में बलगम है। टट्टी रोकता है।');
+  assert.deepEqual(hindi.map(({chapter,terms}) => [chapter,terms]), [
+    ['Mind','fear night'],['Cough','rattling'],['Chest','catarrh'],['Rectum','retention stool']
+  ]);
+  assert.equal(hindi[2].excerpt,'सीने में बलगम है');
+  assert.deepEqual(caseEvidence('Patient: Rattling cough day and night.').map(({terms}) => terms),['rattling','cough daytime night']);
+  assert.deepEqual(caseEvidence('Clinician: Is there a rattling cough?\nPatient: खाँसी के साथ घरघराहट नहीं है।'),[]);
+});
