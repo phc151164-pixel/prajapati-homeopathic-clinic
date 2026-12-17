@@ -2560,7 +2560,7 @@
         };
         recorder.onstop = () => {
           if (token !== generation) return;
-          voice.stop();
+          voice.stop({finalize: true});
           clearTimeout(timer);
           captured.getTracks().forEach(track => track.stop());
           lockStart(false);
@@ -2692,7 +2692,15 @@
       target.dispatchEvent(new Event('phc:transcript-update'));
       target.dispatchEvent(new Event('input'));
     }
-    const stop = () => {
+    const stop = ({finalize = false} = {}) => {
+      if (finalize && localApproved && !liveTextReceived) {
+        // Chrome can end recognition without an error or any final result.
+        fallbackLanguage = localLanguages[approvedLanguage];
+        generation++;
+        recognition?.abort();
+        recognition = null;
+        return;
+      }
       if (recognition) recognition.stop();
       else generation++;
     };
