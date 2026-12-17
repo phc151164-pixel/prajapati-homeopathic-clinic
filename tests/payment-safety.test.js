@@ -128,12 +128,15 @@ test('test-mode new order attaches to a database hold without enabling live paym
  const old={...baseEnv};old.RAZORPAY_KEY_ID='rzp_test_fake_test_key';
  const seen=setup((url)=>{
   if(url.includes('rpc/phc_reserve_online_slot'))return response(holdId);
+  if(url.includes('online_bookings?')&&url.includes('status=eq.held'))return response([{id:holdId}]);
   if(url.endsWith('/v1/orders'))return response({...order,status:'created',amount_paid:0});
   if(url.includes('rpc/phc_attach_order'))return response(null);
   throw Error('Unexpected request '+url);
  });
  process.env.RAZORPAY_KEY_ID=old.RAZORPAY_KEY_ID;
- const body={date,time:'11:00',mode:'video',name:'Test Patient',mobile:'9999999999'};
+ const body={date,time:'11:00',mode:'video',courierAddress:'Synthetic address, Ratlam 457001',name:'Test Patient',mobile:'9999999999'};
+ const missing=await createOrder({httpMethod:'POST',body:JSON.stringify({...body,courierAddress:' '})});
+ assert.equal(missing.statusCode,400);assert.equal(seen.length,0);
  const result=await createOrder({httpMethod:'POST',body:JSON.stringify(body)});
  assert.equal(result.statusCode,200);assert.equal(JSON.parse(result.body).orderId,orderId);
  assert.ok(seen.some(x=>x.url.includes('rpc/phc_attach_order')));
@@ -142,12 +145,13 @@ test('Razorpay authentication failure cancels a temporary hold with no linked or
  const when=new Date(common.istNow().date+'T12:00:00Z');when.setUTCDate(when.getUTCDate()+4);
  const seen=setup(url=>{
   if(url.includes('rpc/phc_reserve_online_slot'))return response(holdId);
+  if(url.includes('online_bookings?')&&url.includes('status=eq.held'))return response([{id:holdId}]);
   if(url.endsWith('/v1/orders'))return response({error:{description:'Unauthorised request',code:'BAD_REQUEST_ERROR'}},401);
   if(url.includes('rpc/phc_cancel_held_slot'))return response(null);
   throw Error('Unexpected '+url);
  });
  process.env.RAZORPAY_KEY_ID='rzp_test_fake_test_key';
- const result=await createOrder({httpMethod:'POST',body:JSON.stringify({date:when.toISOString().slice(0,10),time:'11:00',mode:'audio',name:'Test Patient',mobile:'9999999999'})});
+ const result=await createOrder({httpMethod:'POST',body:JSON.stringify({date:when.toISOString().slice(0,10),time:'11:00',mode:'audio',courierAddress:'Synthetic address, Ratlam 457001',name:'Test Patient',mobile:'9999999999'})});
  assert.equal(result.statusCode,503);assert.ok(seen.some(x=>x.url.includes('rpc/phc_cancel_held_slot')));
 });
 test('doctor calendar can close a time slot only with a valid admin token',async()=>{
@@ -196,7 +200,7 @@ test('follow-up order requires proof bound to the submitted mobile',async()=>{
  process.env.PHC_OTP_SIGNING_SECRET='synthetic-signing-secret-for-tests-only';
  const otp=require('../netlify/lib/booking-otp.cjs');
  const date=new Date(Date.now()+4*864e5).toISOString().slice(0,10);
- const body={date,time:'11:00',mode:'video',kind:'followup',mobile:'9999999999',registration:'PHC-000001'};
+ const body={date,time:'11:00',mode:'video',courierAddress:'Synthetic address, Ratlam 457001',kind:'followup',mobile:'9999999999',registration:'PHC-000001'};
  try{
   for(const mobileProof of [undefined,otp.sign('verified','8888888888')]){
    const result=await createOrder({httpMethod:'POST',body:JSON.stringify({...body,mobileProof})});
