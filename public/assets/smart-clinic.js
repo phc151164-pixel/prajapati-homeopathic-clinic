@@ -1627,10 +1627,16 @@
         }),node('p','Speaker ' + speaker + ' · ' + text));
         list.append(item);
       }
-      output.replaceChildren(labels,list,action('Append speaker transcript to visit',() => {
+      function useSpeakerTranscript(replace) {
         if (!consent.checked) { consent.focus(); return; }
+        const unassigned = [...roles.values()].find(role => role.value.startsWith('Speaker '));
+        if (unassigned) {
+          status.textContent = 'Assign each speaker a role before finding rubrics.';
+          unassigned.focus();
+          return;
+        }
         const lines = segments.map(({speaker,text}) => roles.get(speaker).value + ': ' + text);
-        const combined = [preview.value.trim(),lines.join('\n')].filter(Boolean).join('\n');
+        const combined = [replace ? '' : preview.value.trim(),lines.join('\n')].filter(Boolean).join('\n');
         if (combined.length > preview.maxLength) {
           status.textContent = 'The new transcript would exceed the visit limit.';
           return;
@@ -1643,7 +1649,12 @@
         run.textContent = 'Generate speaker transcript';
         output.replaceChildren();
         status.textContent = 'Transcript added. Review the visit before saving.';
-      }));
+        preview.dispatchEvent(new Event('phc:speaker-transcript-applied'));
+      }
+      output.replaceChildren(labels,list,action('Append speaker transcript to visit',() => useSpeakerTranscript(false)));
+      if (preview.value.trim()) {
+        output.append(action('Replace existing transcript and find rubrics',() => useSpeakerTranscript(true)));
+      }
     }
     box.append(node('summary','Speaker transcription'),consentLabel,language,mode,run,status,output);
     return box;
@@ -2288,6 +2299,11 @@
       for (const [mode, label] of inputs) inputModes.append(action(label, () => selectInput(mode)));
       selectInput(activeMode);
       const savedAudio = saved ? savedConsultationSummary(saved,ui,false,visit.readOnly ? undefined : preview) : node('div');
+      preview.addEventListener('phc:speaker-transcript-applied', () => {
+        selectInput('record');
+        analysis.open();
+        analysis.box.scrollIntoView({block:'nearest'});
+      });
       let previousRequest;
       const previousVisit = () => previousRequest ||= ui.api(endpoint + '?section=previous-consultation&visitId=' + visit.id)
         .then(result => result.previous).catch(error => {
