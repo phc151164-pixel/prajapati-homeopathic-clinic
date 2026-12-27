@@ -856,6 +856,33 @@
     };
   }
 
+  const rubricWording = [
+    ['head pain','headache','cephalalgia'],
+    ['ringing','tinnitus'],
+    ['breathlessness','shortness of breath','dyspnoea','dyspnea'],
+    ['nosebleed','epistaxis'],
+    ['sleeplessness','insomnia'],
+    ['phlegm','sputum','expectoration'],
+    ['palpitations','palpitation'],
+    ['worse','aggravated','aggravation'],
+    ['better','ameliorated','amelioration']
+  ];
+
+  function rubricQueryVariants(query) {
+    if (!query || unresolvedNegation(query) || uncertain.test(query) ||
+        /\b(?:no|denies|without)\b/iu.test(query)) return [];
+    const original = normalize(query);
+    const variants = new Set();
+    for (const words of rubricWording) {
+      const pattern = new RegExp('\\b(?:' + words.join('|') + ')\\b', 'gu');
+      for (const alias of words) {
+        const variant = original.replace(pattern, alias);
+        if (variant !== original) variants.add(variant);
+      }
+    }
+    return [...variants].slice(0,6);
+  }
+
   if (typeof module !== 'undefined') {
     module.exports = {draftChart, transcriptDraft, englishSearchTerms, transcriptExcerpts, rubricSearchContext, caseEvidence,
       medicineSections, historicalGradeTotals, caseRecordSections, saarasChunkEnd, repertorySearchQuery,
@@ -1018,11 +1045,25 @@
     const scoped = queries.flatMap((query, index) => (query.query.trim() ? chapterLists[index] : [])
       .map(chapter => ({...query, chapter, index})));
     const found = await historicalMatches(entries,scoped,5,sources,true);
+    const alternate = queries.flatMap(({query,chapter}, index) =>
+      rubricQueryVariants(query).map(variant => ({query:variant,chapter,index})));
+    const alternatives = alternate.length ? await historicalMatches(entries,alternate,5,sources) : [];
     const results = chapterLists.map(chapters => ({chapters,matches:[],broader:false}));
     found.forEach((lookup, position) => {
       const result = results[scoped[position].index];
       result.matches.push(...lookup.matches);
       result.broader ||= lookup.broader;
+    });
+    alternatives.forEach(({matches}, position) => {
+      const result = results[alternate[position].index];
+      const seen = new Set(result.matches.map(rubricKey));
+      for (const entry of matches) {
+        const key = rubricKey(entry);
+        if (seen.has(key) || result.matches.length >= 5) continue;
+        seen.add(key);
+        result.matches.push({...entry, matchedByAlias:true});
+        if (!result.chapters.includes(entry.chapter)) result.chapters.push(entry.chapter);
+      }
     });
     return results;
   }
@@ -2073,7 +2114,8 @@
               add.dataset.rubricKey = key;
               add.setAttribute('aria-label', 'Add ' + entry.label);
               const item = node('li');
-              item.append(node('span', entry.label), node('small', entry.source + ' · ' + entry.pageLabel), add);
+              item.append(node('span', entry.label), node('small', entry.source + ' · ' + entry.pageLabel +
+                (entry.matchedByAlias ? ' · Equivalent wording' : '')), add);
               list.append(item);
             }
             if (!paths.size) list.append(node('li', 'No indexed rubric found. Use Find rubric in repertory to search manually.'));
