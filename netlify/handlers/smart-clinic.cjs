@@ -5,6 +5,7 @@ const {identify, sameOrigin} = require('../lib/doctor-auth.cjs');
 const {context} = require('../lib/deploy-context.cjs');
 const {randomUUID} = require('node:crypto');
 const saarasBatch = require('../lib/saaras-batch.cjs');
+const {retrieveAndExplain} = require('../lib/repertory-rag.cjs');
 const {visitRole,readUnits,writeUnits} = require('../lib/opd-access.cjs');
 const boericke = require('../../docs/boericke-repertory-index.json');
 const repertory = require('../../docs/kent-repertory-index.json');
@@ -168,6 +169,29 @@ exports.handler = async event => {
     let body;
     try { body = JSON.parse(event.body); } catch { return json(400, {error: 'Invalid request.'}); }
     if (!body || typeof body !== 'object') return json(400, {error: 'Invalid request.'});
+    if (q.section === 'repertory-rag') {
+      const editions = [{...repertory,source:'Kent'},{...boericke,source:'Boericke'},...sourceRubrics];
+      const allowed = new Set(editions.map(edition => edition.source));
+      const {consent,visitId,sources,chapter = ''} = body;
+      const query = typeof body.query === 'string' ? body.query.trim() : '';
+      if (consent !== true || typeof visitId !== 'string' || !uuid.test(visitId) ||
+          query.length < 3 || query.length > 160 || /[\u0000-\u001f\u007f]/u.test(query) ||
+          typeof chapter !== 'string' || chapter.length > 80 ||
+          !Array.isArray(sources) || !sources.length || sources.length > allowed.size ||
+          !sources.every(source => allowed.has(source))) {
+        return json(400,{error:'Confirm OpenAI consent and enter brief, non-identifying rubric search terms.'});
+      }
+      if (await visitRole(user,visitId) !== 'clinician') {
+        return json(403,{error:'Clinician access is required for this visit.'});
+      }
+      const key = process.env.PHC_RAG_OPENAI_API_KEY?.trim();
+      if (!key) return json(503,{error:'Cloud repertory search needs PHC_RAG_OPENAI_API_KEY on this deployment.'});
+      try {
+        return json(200,await retrieveAndExplain({editions,query,sources,chapter,key}));
+      } catch {
+        return json(502,{error:'Cloud repertory search could not finish. Try again or use the existing rubric search.'});
+      }
+    }
     if (q.section === 'clinic-units') return await writeUnits(user,body);
     if (q.section === 'speaker-transcription') {
       if (body.consent !== true || !uuid.test(body.visitId || '') || !uuid.test(body.recordingId || '') ||
