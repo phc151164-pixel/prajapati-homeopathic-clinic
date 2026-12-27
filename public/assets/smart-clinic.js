@@ -1796,6 +1796,7 @@
   }
 
   function consultationAnalysis({transcript, history, notesMode, audioBusy, api, sources, prior, priorSources,
+    ragVisitId,
     onSelection, reviewRecording, reviewNotes, reviewTranscript}) {
     const preview = transcript.querySelector('textarea');
     const box = node('section');
@@ -2093,6 +2094,7 @@
           for (const [index, candidate] of group.entries()) {
             const result = node('section');
             result.append(node('h4', candidate.excerpt));
+            if (ragVisitId && candidate.terms) result.append(action('Search this symptom with AI',() => openRag(candidate)));
             const chapters = [...new Set(batch[index].chapters)];
             result.append(node('p', chapters.length ? 'Chapter · ' + chapters.join(' / ') : 'Chapter needs review'));
             const list = node('ul');
@@ -2132,6 +2134,65 @@
         if (version === matchVersion) matchStatus.textContent = 'Could not load matching rubrics. Try again.';
       }
     }
+    const ragPanel = node('details');
+    ragPanel.append(node('summary','AI repertory search'));
+    const ragQuery = node('input');
+    ragQuery.maxLength = 160;
+    const ragField = node('label','Rubric search terms');
+    ragField.append(ragQuery);
+    const ragConsent = node('input');
+    ragConsent.type = 'checkbox';
+    const ragConsentLabel = node('label','Send these search terms to OpenAI for matching and explanation');
+    ragConsentLabel.prepend(ragConsent);
+    const ragStatus = node('p');
+    ragStatus.setAttribute('role','status');
+    const ragResult = node('div');
+    let ragChapter = '';
+    let ragRequest = 0;
+    function clearRag() {
+      ragRequest++;
+      ragResult.replaceChildren();
+      ragStatus.textContent = '';
+      ragRun.disabled = false;
+    }
+    const ragRun = action('Search with AI',async () => {
+      if (!ragConsent.checked) { ragConsent.focus(); return; }
+      const query = ragQuery.value.trim();
+      if (query.length < 3) { ragQuery.focus(); return; }
+      const version = ++ragRequest;
+      ragRun.disabled = true;
+      ragResult.replaceChildren();
+      ragStatus.textContent = 'Searching repertory sources…';
+      try {
+        const {summary,references} = await api(endpoint + '?section=repertory-rag',{
+          visitId:ragVisitId,query,chapter:ragChapter,sources:selectedSources(),consent:true
+        });
+        if (version !== ragRequest || !box.isConnected) return;
+        if (summary) ragResult.append(node('p',summary));
+        const list = node('ol');
+        for (const row of references) {
+          list.append(node('li',row.path + ' · ' + row.source + ' · Page ' + (row.page ?? 'unavailable')));
+        }
+        if (references.length) ragResult.append(list);
+        ragStatus.textContent = references.length ? 'Review the retrieved paths against the symptom.' : 'No related source entries found.';
+      } catch (error) {
+        if (version === ragRequest) ragStatus.textContent = error.message;
+      } finally {
+        if (version === ragRequest) ragRun.disabled = false;
+      }
+    });
+    ragQuery.addEventListener('input',clearRag);
+    ragConsent.addEventListener('change',clearRag);
+    sourceFields.addEventListener('change',clearRag);
+    ragPanel.append(node('p','Searches the built-in repertory sources. Enter only symptom terms without patient identifiers.'),
+      ragField,ragConsentLabel,ragRun,ragStatus,ragResult);
+    function openRag(candidate) {
+      clearRag();
+      ragQuery.value = candidate.terms || '';
+      ragChapter = candidate.chapter || '';
+      ragPanel.open = true;
+      ragQuery.focus();
+    }
     const find = action('Find matching rubrics',findMatches);
     sourceFields.addEventListener('change', () => {
       matchVersion++;
@@ -2146,8 +2207,10 @@
     actions.className = 'actions';
     actions.append(scan, choose, englishButton);
     box.append(title, transcript, transcriptTools, notes, sourceFields, actions, status, symptoms, matches, selected.box, finder.box, english);
+    if (ragVisitId) box.append(ragPanel);
     function invalidate() {
       matchVersion++;
+      clearRag();
       translationTask?.abort();
       status.textContent = '';
       symptoms.hidden = matches.hidden = true;
@@ -2334,7 +2397,7 @@
       const prior = saved?.session_details?.rubrics || [];
       const analysis = consultationAnalysis({transcript, history, notesMode: () => activeMode === 'manual',
         audioBusy: () => recorder.isCapturing() || transcriptionInProgress(),
-        api:ui.api, sources, prior, priorSources:saved?.session_details?.sources,onSelection:prescription.updateChoices,
+        api:ui.api, sources, prior, priorSources:saved?.session_details?.sources,onSelection:prescription.updateChoices,ragVisitId:visit.readOnly ? undefined : visit.id,
         reviewTranscript:() => selectInput('record'),
         reviewNotes:(start,length) => {
           selectInput('manual');
