@@ -579,9 +579,13 @@
     let speaker = '';
     const candidates = [];
     const seen = new Set();
+    let previousComplaint;
     for (const line of text.split(/\r?\n/u)) {
       const label = line.match(speakerPrefix);
-      if (label) speaker = label[1];
+      if (label) {
+        if (label[1].toLowerCase() !== speaker.toLowerCase()) previousComplaint = undefined;
+        speaker = label[1];
+      }
       if (/^(?:doctor|dr\.?|clinician|डॉक्टर)$/iu.test(speaker)) continue;
       const spoken = label ? line.slice(label[0].length) : line;
       const sentences = spoken.match(/[^.!?।॥;]+[?]?/gu) || [];
@@ -593,7 +597,26 @@
       });
       for (const excerpt of excerpts) {
         const phrase = normalizePhrase(excerpt);
-        if (uncertain.test(phrase) || emotionQuestion.test(phrase.trim()) || unresolvedNegation(phrase)) continue;
+        if (uncertain.test(phrase) || emotionQuestion.test(phrase.trim()) || unresolvedNegation(phrase)) {
+          previousComplaint = undefined;
+          continue;
+        }
+        if (previousComplaint && previousComplaint.chapter === 'Cough') {
+          const nightWorse = /^(?:रात\s*(?:में|को)\s*(?:ज़्यादा\s*)?बढ़ती\s*है|raat\s+(?:me(?:in)?|ko)\s+badh?ti\s+hai|(?:it\s+)?(?:gets\s+)?worse\s+at\s+night)$/iu.test(phrase);
+          const lyingRelief = /^(?:लेटने\s+पर\s+(?:आराम|राहत)\s+मिलत[ाी]\s+है|(?:it\s+is\s+)?(?:better|relieved)\s+when\s+lying\s+down)$/iu.test(phrase);
+          if ((nightWorse || lyingRelief) && previousComplaint.excerpt.length + excerpt.length + 2 <= 600) {
+            previousComplaint.excerpt += ' · ' + excerpt;
+            if (nightWorse) {
+              previousComplaint.timing = 'Night';
+              previousComplaint.aggravation = 'At night';
+              previousComplaint.broaderTerms ||= previousComplaint.terms;
+              if (!previousComplaint.terms.split(' ').includes('night')) previousComplaint.terms += ' night';
+            } else {
+              previousComplaint.relief = 'When lying down';
+            }
+            continue;
+          }
+        }
         if (/^(?:मैंने\s+(?:पूछा|बताया|लिखा|दिया)|I (?:asked|prescribed))(?=\s|$)/iu.test(phrase)) continue;
         const context = rubricSearchContext(phrase);
         const details = {};
@@ -627,6 +650,8 @@
             details.timing = 'Day and night';
           }
         }
+        previousComplaint = undefined;
+        const firstCandidate = candidates.length;
         const english = translations?.get(excerpt);
         const translated = !context.chapter && english ? transcriptExcerpts(english).map(rubricSearchContext)
           .filter(item => item.chapter) : [];
@@ -639,6 +664,9 @@
             ['Generals','Generalities','Sleep','Perspiration','Chill','Fever'].includes(item.chapter) ? 'Generals' :
               item.chapter ? 'Particulars' : 'Needs review';
           candidates.push({excerpt,speaker,group,...details,...item});
+        }
+        if (candidates.length === firstCandidate + 1 && candidates[firstCandidate].chapter) {
+          previousComplaint = candidates[firstCandidate];
         }
       }
     }
