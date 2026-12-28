@@ -335,7 +335,7 @@ body>main{position:relative;z-index:1}
 .slot-free{background:#168043}.slot-held{background:#d39c25}.slot-booked{background:#bd3838}
 .paid-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .paid-fields label{display:flex;flex-direction:column;gap:7px;font-weight:700;font-size:.94rem}
-.paid-fields input,.paid-fields select{width:100%;padding:12px;border:1px solid #bfd9c8;border-radius:10px;background:white;font:inherit}
+.paid-fields input,.paid-fields select,.paid-fields textarea{width:100%;padding:12px;border:1px solid #bfd9c8;border-radius:10px;background:white;font:inherit}
 .paid-person{margin-top:22px}.paid-slot-label{font-weight:800;margin:20px 0 10px}
 .paid-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 .paid-slot{min-height:64px;padding:9px 5px;line-height:1.25;border-radius:11px;border:1px solid #168043;background:#e4f7eb;color:#07512b;cursor:pointer;font-weight:700;font-size:.89rem}
@@ -663,6 +663,7 @@ body>main{position:relative;z-index:1}
 <div class="paid-fields paid-person">
 <label>Patient name<input autocomplete="name" id="paidName" maxlength="80" placeholder="Patient name" required=""/></label>
 <label>Mobile number<input autocomplete="tel" id="paidMobile" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" placeholder="10-digit mobile" required=""/></label>
+<label>Medicine courier address (required)<textarea id="paidCourierAddress" autocomplete="street-address" minlength="10" maxlength="500" rows="3" placeholder="House / flat, street, locality, city, state and PIN code" required></textarea></label>
 </div>
 <p class="razorpay-trust">🔒 Secure online payment via Razorpay · UPI / PhonePe / Cards / Net Banking</p>
 <div class="paid-price" id="paidFee">Loading current consultation fee…</div>
@@ -886,5 +887,5 @@ document.getElementById('year').textContent = new Date().getFullYear();
     }
   });
 })();
-</script><script async="" src="https://checkout.razorpay.com/v1/checkout.js"></script><script defer="" src="assets/paid-booking.js"></script></body>
+</script><script async="" src="https://checkout.razorpay.com/v1/checkout.js"></script><script defer="" src="assets/paid-booking.js?v=2"></script></body>
 </html>

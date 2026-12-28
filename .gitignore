@@ -4,3 +4,9 @@
 node_modules/
 .netlify/
 *.log
+/public/assets/pdfjs/
+/public/assets/books/
+
+# Generated public-domain repertory OCR
+/public/assets/repertory-text/
+/.cache/phc-repertory/

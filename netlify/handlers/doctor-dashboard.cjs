@@ -5,6 +5,7 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 exports.handler=async event=>{
  if(process.env.PHC_DASHBOARD_ENABLED!=='true')return json(503,{error:'Doctor dashboard is not enabled on this deployment.'});
  const user=await identify(event);if(!user)return json(401,{error:'Please sign in with an authorized clinic account.'});
+ if(user.opdOnly)return json(403,{error:'This account uses the assigned Clinics and OPDs workspace.'});
  if(!['GET','POST'].includes(event.httpMethod))return json(405,{error:'Method not allowed'});
  if(event.httpMethod==='POST'&&!sameOrigin(event))return json(403,{error:'Request origin not allowed'});
  if(Buffer.byteLength(event.body||'')>40000)return json(413,{error:'Request too large'});
@@ -21,6 +22,14 @@ exports.handler=async event=>{
   if(q.section==='alerts')return json(200,await supa('rpc/phc_read_booking_alerts','POST',{p_actor:user.id,p_page:page}));
   if(q.section==='clinic_requests'){if(!safeDate(q.from)||!safeDate(q.to))return json(400,{error:'Select a date range'});return json(200,await supa('rpc/phc_clinic_admin_read','POST',{p_actor:user.id,p_from:q.from,p_to:q.to,p_page:page}));}
   const result=await supa('rpc/phc_dashboard_read','POST',{p_actor:user.id,p_section:q.section||'overview',p_filter:{search:String(q.search||'').slice(0,100),from:safeDate(q.from)?q.from:null,to:safeDate(q.to)?q.to:null,status:q.status||'',kind:q.kind||'',patient_id:uuid(q.patientId)?q.patientId:null,page,filter_visits:q.filterVisits==='true'}});
+  if(['overview','appointments'].includes(q.section||'overview')){
+   const ids=(result.items||[]).filter(row=>uuid(row.id) && row.status==='paid').map(row=>row.id);
+   if(ids.length){
+    const addresses=await supa('online_bookings?select=id,courier_address&id=in.('+ids.join(',')+')&status=eq.paid');
+    const byId=new Map(addresses.map(row=>[row.id,row.courier_address]));
+    for(const row of result.items)if(byId.has(row.id))row.courier_address=byId.get(row.id);
+   }
+  }
   return json(200,result);
  }catch(e){
   const bad=['22023','23505','P0001'].includes(e.code);

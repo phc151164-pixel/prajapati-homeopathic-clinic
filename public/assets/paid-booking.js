@@ -213,12 +213,15 @@ form.addEventListener('submit',async(e)=>{
  e.preventDefault();if(otpBusy||refreshing||!chosen||!availability?.ready||(method.value==='clinic'?availability.payAtClinicEnabled!==true:availability.paymentsEnabled!==true))return;
  const followup = kind.value === 'followup' && method.value !== 'clinic';
  const registration = registrationInput.value.trim().toUpperCase();
+ const addressInput = $('paidCourierAddress');
+ const courierAddress = addressInput.value.trim();
+ if(courierAddress.length<10||courierAddress.length>500){note('Enter your full medicine courier address, including PIN code.',true);addressInput.focus();return;}
  const name=nameInput.value.trim(),mobile=mobileInput.value.trim();if((!followup && name.length<2)||!/^[0-9]{10}$/.test(mobile)){note('Enter patient name and a valid 10-digit phone number.',true);return;}
  if(otpRequired && (otpBusy || verifiedMobile !== mobile || !mobileProof)){
   note('Verify your mobile number before continuing.',true);return;
  }
  if(method.value==='clinic'){
-  const payload={date:date.value,time:chosen,mode:$('paidMode').value,name,mobile,kind:kind.value,whatsappUpdates:true};const fingerprint=JSON.stringify(payload);
+  const payload={date:date.value,time:chosen,mode:$('paidMode').value,name,mobile,kind:kind.value,courierAddress,whatsappUpdates:true};const fingerprint=JSON.stringify(payload);
   if(clinicAttempt?.fingerprint!==fingerprint)clinicAttempt={fingerprint,key:crypto.randomUUID()};
   refreshing=true;book.disabled=true;note('Sending appointment request…');
   try{const res=await fetch('/.netlify/functions/consult-clinic-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,mobileProof,requestKey:clinicAttempt.key})});const data=await res.json();if(!res.ok)throw Error(data.error||'Request failed');await loadSlots();requestSummary.textContent=data.slotReserved?'The doctor has approved this request. Cash payment is still due.':'Request received. Your slot is NOT reserved yet. Contact the clinic for doctor approval. Reference: '+data.requestId;note('Clinic request acknowledged. See the request reference below.');}
@@ -227,7 +230,7 @@ form.addEventListener('submit',async(e)=>{
  if(!window.Razorpay){note('Payment gateway is still loading. Please try again.',true);return;}
  refreshing=true;book.disabled=true;note('Holding your time slot securely…');
  try{
-  const res=await fetch('/.netlify/functions/consult-create-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:date.value,time:chosen,mode:$('paidMode').value,name,mobile,mobileProof,registration,kind:kind.value,whatsappUpdates:true})});const data=await res.json();if(!res.ok)throw Error(data.error||'Booking failed');
+  const res=await fetch('/.netlify/functions/consult-create-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:date.value,time:chosen,mode:$('paidMode').value,name,mobile,mobileProof,registration,kind:kind.value,courierAddress,whatsappUpdates:true})});const data=await res.json();if(!res.ok)throw Error(data.error||'Booking failed');
   paymentInProgress=true;
   const options={key:data.key,amount:data.amount,currency:'INR',name:'Prajapati Homeopathic Clinic',description:(data.mode==='video'?'Video':'Audio')+' consultation · '+data.date+' '+data.time,order_id:data.orderId,prefill:{name:followup?'':name,contact:'+91'+mobile},theme:{color:'#087344'},handler:confirmPayment,modal:{ondismiss:()=>{paymentInProgress=false;note('Payment window closed. Unconfirmed slots reopen after two minutes. If you were charged, wait for confirmation or a refund before paying again.');loadSlots();}}};
   new Razorpay(options).open();note('Complete payment within two minutes in the secure Razorpay checkout.');

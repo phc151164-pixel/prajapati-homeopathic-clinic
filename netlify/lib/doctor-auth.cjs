@@ -20,15 +20,15 @@ async function auth(path,method='GET',body,token){
  if(!key)throw Error('configuration');
  const r=await fetch(base.origin+'/auth/v1/'+path,{method,headers:{apikey:key,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
  let data={};try{data=await r.json();}catch{}
- if(!r.ok)throw Object.assign(Error('Authentication failed'),{status:r.status});
+ if(!r.ok)throw Object.assign(Error('Authentication failed'),{status:r.status, authCode:data.error_code});
  return data;
 }
 async function member(token){
  if(!token||token.length>8192)return null;
  const user=await auth('user','GET',undefined,token);
  if(!/^[a-f0-9-]{36}$/i.test(user.id||''))return null;
- const rows=await supa('phc_admin_accounts?select=user_id&user_id=eq.'+encodeURIComponent(user.id)+'&active=eq.true&limit=1');
- return rows.length===1?{id:user.id,email:user.email}:null;
+ const rows=await supa('phc_admin_accounts?select=*&user_id=eq.'+encodeURIComponent(user.id)+'&active=eq.true&limit=1');
+ return rows.length===1?{id:user.id,email:user.email,...(rows[0].opd_only ? {opdOnly:true} : {})}:null;
 }
 async function identify(event){try{return await member(cookies(event)[cookieNames[0]]);}catch{return null;}}
 function withSession(result,session){

@@ -23,6 +23,8 @@ exports.handler=async(event)=>{
  try{
   let b;
   try{b=JSON.parse(event.body||'{}');}catch{return json(400,{error:'Invalid booking information.'});}
+ const courierAddress=typeof b?.courierAddress==='string'?b.courierAddress.trim():'';
+ if(courierAddress.length<10||courierAddress.length>500)return json(400,{error:'Enter your full medicine courier address, including PIN code.'});
   const date=b.date,time=b.time,mode=b.mode,mobile=String(b.mobile||'').trim();
   const kind=b.kind||'new';
   let registrationCode;
@@ -52,11 +54,12 @@ exports.handler=async(event)=>{
   if(!Number.isSafeInteger(amount)||amount<1)throw Error('Invalid authoritative amount');
   if(!holdId)throw Object.assign(new Error('Reservation did not return an ID'),{provider:'supabase'});
 
-  if(b.whatsappUpdates===true){
-   await supa('online_bookings?id=eq.'+encodeURIComponent(holdId)+'&status=eq.held','PATCH',{
+  const savedAddress=await supa('online_bookings?id=eq.'+encodeURIComponent(holdId)+'&status=eq.held&select=id','PATCH',{
+   courier_address:courierAddress,...(b.whatsappUpdates===true?{
     whatsapp_updates_opt_in:true,whatsapp_opt_in_at:new Date().toISOString(),whatsapp_consent_version:'booking-whatsapp-v1'
-   });
-  }
+   }:{})
+  });
+  if(savedAddress?.[0]?.id!==holdId)throw Error('Could not save courier address');
   stage='razorpay_order';
   const order=await razorpay('orders','POST',{amount,currency:'INR',receipt:holdId.slice(0,32),notes:{booking_id:holdId}});
   if(!/^order_[A-Za-z0-9]+$/.test(order?.id||'')||order.amount!==amount||order.currency!=='INR')throw Object.assign(new Error('Payment order ID missing'),{provider:'razorpay'});
